@@ -53,10 +53,11 @@ export async function setConfirmedSession(
 	queryClient.setQueryData(ME_QUERY_KEY, user);
 }
 
-export function useMe() {
+export function useMe({ enabled = true } = {}) {
 	const queryClient = useQueryClient();
 	return useQuery({
 		queryKey: ME_QUERY_KEY,
+		enabled,
 		queryFn: async ({ signal }) => {
 			const user = await getMe();
 			const currentUser = queryClient.getQueryData<User | null>(ME_QUERY_KEY);

@@ -91,6 +91,20 @@ relevant checklists below (enforced via `openspec/config.yaml` rules).
 - [ ] Browser headers are not forwarded upstream; upstream headers are not returned downstream.
 - [ ] Upstream JSON is untrusted: parse into typed models, drop unknown fields.
 
+#### Seasonal anime
+
+- [ ] Require a session on inventory, season and match reads. Only resolve MAL
+      IDs from eligible entries in a published season. Derive search titles,
+      evidence and upstream paths on the server. Never accept a proposed match.
+- [ ] Restrict Tenrai and Fribb to fixed HTTPS destinations. Reject redirects,
+      cap decoded bodies at 4 MiB per page and 16 MiB per mapping file, and keep
+      credentials, member state and upstream errors out of shared catalog data.
+- [ ] Allow `https://cdn.myanimelist.net` only in `img-src`. Validate the exact
+      HTTPS host and numeric raster image path on the server. Send no referrer
+      on these images. The CDN receives the viewer's IP and poster path.
+- [ ] Keep match and catalog paths out of access logs. A failed lookup must
+      never submit a request or cause a second automatic search.
+
 #### Advertised Plex Media Server connections
 
 - [ ] With `PLEX_SERVER_ID`, select only that resource before probing for media

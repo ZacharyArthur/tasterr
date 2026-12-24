@@ -515,6 +515,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/anime/seasons": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Anime Inventory */
+        get: operations["anime_inventory_api_v1_anime_seasons_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/anime/seasons/{year}/{season}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Anime Listing */
+        get: operations["anime_listing_api_v1_anime_seasons__year___season__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/anime/seasons/{year}/{season}/{mal_id}/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Anime Match */
+        get: operations["anime_match_api_v1_anime_seasons__year___season___mal_id__match_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/availability": {
         parameters: {
             query?: never;
@@ -710,6 +761,69 @@ export interface components {
                 [key: string]: boolean;
             };
             seerr_accepts: components["schemas"]["SeerrAccepts"];
+        };
+        /** AnimeCard */
+        AnimeCard: {
+            /** Mal Id */
+            mal_id: number;
+            /** Title */
+            title: string;
+            /**
+             * Format
+             * @enum {string}
+             */
+            format: "TV" | "Movie" | "ONA" | "OVA" | "Special" | "TV Special";
+            /** Continuing */
+            continuing: boolean;
+            /** Members */
+            members: number | null;
+            /** Mal Score */
+            mal_score: number | null;
+            /** Poster Url */
+            poster_url: string | null;
+            /** Search Text */
+            search_text: string;
+            /**
+             * Resolution
+             * @enum {string}
+             */
+            resolution: "direct" | "lookup" | "search";
+            target: components["schemas"]["AnimeTarget"] | null;
+        };
+        /** AnimeInventory */
+        AnimeInventory: {
+            current: components["schemas"]["AnimePeriod"];
+            /** Seasons */
+            seasons: components["schemas"]["AnimePeriod"][];
+        };
+        /** AnimeListing */
+        AnimeListing: {
+            /** Entries */
+            entries: components["schemas"]["AnimeCard"][];
+        };
+        /** AnimeMatch */
+        AnimeMatch: {
+            target: components["schemas"]["AnimeTarget"] | null;
+        };
+        /** AnimePeriod */
+        AnimePeriod: {
+            /** Year */
+            year: number;
+            /**
+             * Season
+             * @enum {string}
+             */
+            season: "winter" | "spring" | "summer" | "fall";
+        };
+        /** AnimeTarget */
+        AnimeTarget: {
+            /**
+             * Media Type
+             * @enum {string}
+             */
+            media_type: "movie" | "tv";
+            /** Id */
+            id: number;
         };
         /** Appearance */
         Appearance: {
@@ -2399,6 +2513,91 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    anime_inventory_api_v1_anime_seasons_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnimeInventory"];
+                };
+            };
+        };
+    };
+    anime_listing_api_v1_anime_seasons__year___season__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                year: string;
+                season: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnimeListing"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    anime_match_api_v1_anime_seasons__year___season___mal_id__match_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                year: string;
+                season: string;
+                mal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnimeMatch"];
                 };
             };
             /** @description Validation Error */

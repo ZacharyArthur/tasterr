@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, NavLink } from "react-router";
 import type { User } from "../lib/api";
 import { useLogout } from "../lib/auth";
 import { useResetRecommendations } from "../lib/taste";
@@ -43,20 +43,23 @@ export function Navbar({ user }: { user: User }) {
 		}
 	};
 	return (
-		<header className="sticky top-0 z-20 flex items-center justify-between gap-4 bg-app-bg/90 px-4 py-3 backdrop-blur sm:px-8">
-			<nav className="flex items-center gap-6">
+		<header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 bg-app-bg/90 px-3 py-3 backdrop-blur sm:px-8">
+			<nav className="flex items-center gap-3 sm:gap-6">
 				<Link
 					to="/"
 					className="text-xl font-bold tracking-tight text-app-text focus-visible:outline-2 focus-visible:outline-app-accent"
 				>
 					Tasterr
 				</Link>
-				<Link
-					to="/search"
-					className="min-h-11 content-center text-sm text-app-subtle transition-colors hover:text-app-text focus-visible:outline-2 focus-visible:outline-app-accent"
-				>
-					Search
-				</Link>
+				{["Search", "Anime"].map((label) => (
+					<NavLink
+						key={label}
+						to={`/${label.toLowerCase()}`}
+						className="min-h-11 content-center text-sm text-app-subtle transition-colors hover:text-app-text focus-visible:outline-2 focus-visible:outline-app-accent aria-[current=page]:text-app-text aria-[current=page]:underline aria-[current=page]:decoration-app-accent aria-[current=page]:decoration-2 aria-[current=page]:underline-offset-8"
+					>
+						{label}
+					</NavLink>
+				))}
 			</nav>
 			<div className="flex items-center gap-3 text-sm">
 				<div className="relative" ref={menuContainer}>

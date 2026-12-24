@@ -91,12 +91,12 @@ def test_readme_links_every_living_operator_document() -> None:
     assert "This is a Compose concern, not an application requirement" in configuration
 
     releasing = _read(DOCS / "RELEASING.md")
-    evidence = _read(DOCS / "releases" / "v2.4.0.md")
+    evidence = _read(DOCS / "releases" / f"v{VERSION}.md")
     assert "OWNER/REPOSITORY" not in readme + releasing + evidence
     assert "empty **public** `ZacharyArthur/tasterr` repository" in releasing
     assert "`check`, `e2e`, `container-smoke`, and `CodeQL`" in releasing
     assert "leave the existing `sha-<full-commit>` candidate unchanged" in releasing
-    assert "pin the `2.4.0` digest" in releasing
+    assert f"pin the `{VERSION}` digest" in releasing
     assert "GitHub Release is the authoritative post-tag record" in releasing
     assert "do not create a post-release evidence commit" in releasing
     assert "do not move, delete, or reuse the published tag" in releasing
@@ -152,7 +152,7 @@ def test_release_check_is_deterministic_and_keeps_external_checks_explicit() -> 
     assert "just release-check" in releasing
     assert "just audit" in releasing
     assert "just test-live" in releasing
-    assert "v2.4.0" in releasing
+    assert f"v{VERSION}" in releasing
     assert "archive <change-id>" in releasing
 
 
@@ -160,7 +160,7 @@ def test_public_security_policy_is_private_and_actionable() -> None:
     policy = _read(ROOT / "SECURITY.md")
     engineering = _read(DOCS / "SECURITY.md")
 
-    assert "2.4.x" in policy
+    assert f"{VERSION.rsplit('.', 1)[0]}.x" in policy
     assert "Security → Advisories → Report a vulnerability" in policy
     assert "Do not open a public issue" in policy
     assert "three business days" in policy
@@ -189,7 +189,7 @@ def test_plex_operator_docs_cover_privacy_recovery_and_release_order() -> None:
         "Manage Library Access",
         "downgrade to `0005`",
         "TASTERR_LIVE_PLEX_OWNER_TOKEN",
-        "Every v2.4 release candidate",
+        f"Every v{VERSION.rsplit('.', 1)[0]} release candidate",
     ):
         assert term in configuration
     for term in (
@@ -219,7 +219,7 @@ def test_account_operator_docs_cover_release_upgrade_and_member_controls() -> No
         for term in ("/account", "Jellyfin", "initials", "0007", "0009"):
             assert term in text, f"{path.name} is missing {term}"
         assert re.search(r"90-day absolute|absolutely 90 days", text), path.name
-    notes = _read(DOCS / "releases" / f"v{VERSION}.md")
+    notes = _read(DOCS / "releases" / "v2.4.0.md")
     for term in (
         "PLEX_SERVER_ID",
         "JELLYFIN_ALLOW_EMPTY_PASSWORD",
@@ -250,3 +250,13 @@ def test_account_operator_docs_cover_release_upgrade_and_member_controls() -> No
         "not covered by SemVer",
     ):
         assert term in contributing
+
+
+def test_seasonal_anime_release_notes_cover_network_and_rollback() -> None:
+    notes = _read(DOCS / "releases" / "v2.5.0.md")
+    for host in ("api.tenrai.org", "raw.githubusercontent.com", "cdn.myanimelist.net"):
+        assert host in notes
+    assert "img-src" in notes
+    assert "(v2.4.0.md)" in notes
+    assert "revision `0010`" in notes
+    assert "Do not downgrade the database" in notes

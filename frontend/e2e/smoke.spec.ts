@@ -1,15 +1,52 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 
 const origin = "http://127.0.0.1:8765";
+const winterAnime = "/anime?year=2026&season=winter";
 
-test("Trakt device link imports watched titles and excludes them from Trending", async ({
-	page,
-}) => {
+async function signIn(page: Page): Promise<void> {
 	await page.goto("/");
 	await page.getByRole("button", { name: "Continue with Seerr" }).click();
 	await page.getByLabel("Email").fill("viewer@example.invalid");
 	await page.getByLabel("Password").fill("placeholder-password");
 	await page.getByRole("button", { name: "Sign in", exact: true }).click();
+	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
+
+/** Serve synthetic posters, block every other external origin, and record traffic. */
+async function watchTraffic(page: Page) {
+	const unexpectedOrigins: string[] = [];
+	const posterReferers: (string | undefined)[] = [];
+	const mediaRequests: unknown[] = [];
+	page.on("request", (request) => {
+		if (
+			request.url() === `${origin}/api/v1/request` &&
+			request.method() === "POST"
+		)
+			mediaRequests.push(request.postDataJSON());
+	});
+	await page.route(
+		(url) => url.origin !== origin,
+		async (route) => {
+			const url = new URL(route.request().url());
+			if (url.origin !== "https://cdn.myanimelist.net") {
+				unexpectedOrigins.push(url.origin);
+				await route.abort();
+				return;
+			}
+			posterReferers.push(route.request().headers().referer);
+			await route.fulfill({
+				contentType: "image/svg+xml",
+				body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"/>',
+			});
+		},
+	);
+	return { unexpectedOrigins, posterReferers, mediaRequests };
+}
+
+test("Trakt device link imports watched titles and excludes them from Trending", async ({
+	page,
+}) => {
+	await signIn(page);
 	await expect(
 		page.getByRole("heading", { name: "Trending Now" }),
 	).toBeVisible();
@@ -69,11 +106,7 @@ test("local login, browse, detail, and request use the real backend", async ({
 		}
 	});
 
-	await page.goto("/");
-	await page.getByRole("button", { name: "Continue with Seerr" }).click();
-	await page.getByLabel("Email").fill("viewer@example.invalid");
-	await page.getByLabel("Password").fill("placeholder-password");
-	await page.getByRole("button", { name: "Sign in", exact: true }).click();
+	await signIn(page);
 
 	await expect(
 		page.getByRole("heading", { name: "Trending Now" }),
@@ -99,12 +132,7 @@ test("local login, browse, detail, and request use the real backend", async ({
 test("missing 4K upgrade uses Seerr defaults and keeps standard available", async ({
 	page,
 }) => {
-	await page.goto("/");
-	await page.getByRole("button", { name: "Continue with Seerr" }).click();
-	await page.getByLabel("Email").fill("viewer@example.invalid");
-	await page.getByLabel("Password").fill("placeholder-password");
-	await page.getByRole("button", { name: "Sign in", exact: true }).click();
-	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+	await signIn(page);
 	await page.goto("/title/movie/102");
 	await expect(
 		page.getByRole("dialog").getByText("Available", { exact: true }),
@@ -129,12 +157,7 @@ test("phone advanced 4K selection supports cancellation and keyboard confirmatio
 	page,
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto("/");
-	await page.getByRole("button", { name: "Continue with Seerr" }).click();
-	await page.getByLabel("Email").fill("viewer@example.invalid");
-	await page.getByLabel("Password").fill("placeholder-password");
-	await page.getByRole("button", { name: "Sign in", exact: true }).click();
-	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+	await signIn(page);
 	await page.goto("/title/movie/104");
 	await page.getByRole("button", { name: "Choose destination" }).click();
 	await page
@@ -177,12 +200,7 @@ test("phone advanced 4K selection supports cancellation and keyboard confirmatio
 });
 
 test("4K TV request keeps the whole-series contract", async ({ page }) => {
-	await page.goto("/");
-	await page.getByRole("button", { name: "Continue with Seerr" }).click();
-	await page.getByLabel("Email").fill("viewer@example.invalid");
-	await page.getByLabel("Password").fill("placeholder-password");
-	await page.getByRole("button", { name: "Sign in", exact: true }).click();
-	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+	await signIn(page);
 	await page.goto("/title/tv/105");
 	await page
 		.getByRole("combobox", { name: "Quality", exact: true })
@@ -204,12 +222,7 @@ test("phone TV season dialog sends only the chosen seasons", async ({
 	page,
 }) => {
 	await page.setViewportSize({ width: 390, height: 844 });
-	await page.goto("/");
-	await page.getByRole("button", { name: "Continue with Seerr" }).click();
-	await page.getByLabel("Email").fill("viewer@example.invalid");
-	await page.getByLabel("Password").fill("placeholder-password");
-	await page.getByRole("button", { name: "Sign in", exact: true }).click();
-	await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+	await signIn(page);
 	await page.goto("/title/tv/106");
 	await page.getByRole("button", { name: "Request", exact: true }).click();
 	const picker = page.getByRole("dialog", { name: "Choose seasons" });
@@ -258,4 +271,139 @@ test("phone TV season dialog sends only the chosen seasons", async ({
 			() => document.documentElement.scrollWidth <= window.innerWidth,
 		),
 	).toBe(true);
+});
+
+test("anime movie request returns to the same scrolled card through related details", async ({
+	page,
+}) => {
+	const traffic = await watchTraffic(page);
+	await signIn(page);
+	await page.getByRole("link", { name: "Anime", exact: true }).click();
+	// Spring 2026 is the newest quarter the fixture publishes.
+	await expect(page).toHaveURL(/\/anime\?.*season=spring/);
+	await page.getByLabel("Season", { exact: true }).selectOption("Winter");
+	await expect(page).toHaveURL(/\/anime\?.*season=winter/);
+	await expect(page.getByLabel("Year", { exact: true })).toHaveValue("2026");
+	await expect(page.getByText("MyAnimeList via Tenrai").first()).toBeVisible();
+
+	const card = page.getByRole("button", { name: /Copper Comet/ });
+	await card.evaluate((element) => element.scrollIntoView({ block: "center" }));
+	const scrollY = await page.evaluate(() => window.scrollY);
+	expect(scrollY).toBeGreaterThan(0);
+	await expect
+		.poll(() =>
+			page
+				.locator('img[src*="/90101"]')
+				.evaluate((image: HTMLImageElement) => image.naturalWidth),
+		)
+		.toBeGreaterThan(0);
+	const seasonUrl = page.url();
+
+	await card.click();
+	const movie = page.getByRole("dialog", { name: "Fixture Movie 301" });
+	await expect(movie).toBeVisible();
+	const request = movie.getByRole("button", { name: "Request", exact: true });
+	await expect(request).toBeEnabled();
+	expect(traffic.mediaRequests).toEqual([]);
+	await request.click();
+	await expect(movie.getByText("Requested ✓", { exact: true })).toBeVisible();
+	expect(traffic.mediaRequests).toEqual([
+		{ media_type: "movie", tmdb_id: 301 },
+	]);
+
+	await movie.getByRole("link", { name: /Fixture Movie 302/ }).click();
+	const related = page.getByRole("dialog", { name: "Fixture Movie 302" });
+	await expect(related).toBeVisible();
+	await related.getByRole("button", { name: "Close", exact: true }).click();
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+	await expect(page).toHaveURL(seasonUrl);
+	await expect(card).toBeFocused();
+	await expect(card).toBeInViewport();
+	await expect
+		.poll(() => page.evaluate(() => window.scrollY))
+		.toBeCloseTo(scrollY, 0);
+	await expect(page.getByText("Requested", { exact: true })).toBeVisible();
+
+	expect(traffic.posterReferers.length).toBeGreaterThan(0);
+	expect(traffic.posterReferers.filter(Boolean)).toEqual([]);
+	expect(traffic.unexpectedOrigins).toEqual([]);
+});
+
+test("partially available anime series cannot be requested again", async ({
+	page,
+}) => {
+	const traffic = await watchTraffic(page);
+	await signIn(page);
+	await page.goto(winterAnime);
+	const card = page.getByRole("button", { name: /Harbor Signals Season 2/ });
+	await expect(card).toBeVisible();
+	await page.getByRole("button", { name: "TV", exact: true }).click();
+	await expect(page).toHaveURL(/format=tv/);
+	await expect(page.getByRole("button", { name: /Copper Comet/ })).toHaveCount(
+		0,
+	);
+	await card.scrollIntoViewIfNeeded();
+	await expect(page.getByText("Partial", { exact: true })).toBeVisible();
+
+	await card.click();
+	const series = page.getByRole("dialog", { name: "Fixture Show 303" });
+	await expect(series.getByText("Partial", { exact: true })).toBeVisible();
+	// The 4K variant is still missing, so request options have finished loading.
+	await expect(
+		series.getByRole("button", { name: "Request 4K", exact: true }),
+	).toBeEnabled();
+	await expect(
+		series.getByRole("option", { name: "Standard", exact: true }),
+	).toHaveJSProperty("disabled", true);
+	await expect(
+		series.getByRole("button", { name: "Request", exact: true }),
+	).toHaveCount(0);
+
+	await series.getByRole("button", { name: "Close", exact: true }).click();
+	await expect(page).toHaveURL(/format=tv/);
+	await expect(card).toBeFocused();
+	expect(traffic.mediaRequests).toEqual([]);
+	expect(traffic.unexpectedOrigins).toEqual([]);
+});
+
+test("unresolved anime sequel opens a prefilled search for the member to choose", async ({
+	page,
+}) => {
+	const traffic = await watchTraffic(page);
+	await signIn(page);
+	await page.goto(winterAnime);
+	await page.setViewportSize({ width: 375, height: 812 });
+	const grid = page.getByRole("list", { name: "Anime by member count" });
+	await expect(grid).toBeVisible();
+	expect(
+		await grid.evaluate(
+			(node) => getComputedStyle(node).gridTemplateColumns.split(" ").length,
+		),
+	).toBe(2);
+	expect(
+		await page.evaluate(
+			() => document.documentElement.scrollWidth <= window.innerWidth,
+		),
+	).toBe(true);
+	const matched = page.waitForResponse((response) =>
+		response.url().endsWith("/api/v1/anime/seasons/2026/winter/90103/match"),
+	);
+	await page
+		.getByRole("button", { name: /Ember Lantern Season 3 Part 2/ })
+		.click();
+	expect((await matched).status()).toBe(200);
+	await expect(page).toHaveURL(
+		(url) =>
+			url.pathname === "/search" &&
+			url.searchParams.get("q") === "Ember Lantern",
+	);
+	await expect(page.getByRole("searchbox")).toHaveValue("Ember Lantern");
+	await expect(page.getByRole("dialog")).toHaveCount(0);
+
+	await page.getByRole("link", { name: /Fixture Movie 103/ }).click();
+	await expect(
+		page.getByRole("dialog", { name: "Fixture Movie 103" }),
+	).toBeVisible();
+	expect(traffic.mediaRequests).toEqual([]);
+	expect(traffic.unexpectedOrigins).toEqual([]);
 });

@@ -23,6 +23,10 @@ export function availabilityKey(mediaType: MediaType, id: number): string {
 	return `${mediaType}:${id}`;
 }
 
+export function animeAvailabilityKey(type: MediaType, id: number) {
+	return ["availability", "anime", type, id] as const;
+}
+
 // Cards read their badge from this map, populated by the view's batch hydration.
 // Default {} means "no data yet" — badges simply don't render until it fills.
 export const AvailabilityContext = createContext<AvailabilityMap>({});
@@ -98,7 +102,7 @@ export function useRequest(type: MediaType, id: number) {
 		mutationFn: (destination?: RequestSelection) =>
 			createRequest(type, id, destination),
 		onMutate: () => captureSession(queryClient),
-		onSuccess: (response, variables, sessionEpoch) => {
+		onSuccess: async (response, variables, sessionEpoch) => {
 			if (!isSessionCurrent(queryClient, sessionEpoch)) return;
 			if (response.status === "ok" && response.availability) {
 				const next = response.availability;
@@ -133,7 +137,12 @@ export function useRequest(type: MediaType, id: number) {
 						},
 					};
 				});
-				void queryClient.invalidateQueries({ queryKey: ["availability"] });
+				// Invalidation alone can reuse an initial read started before the request.
+				await queryClient.cancelQueries({
+					queryKey: animeAvailabilityKey(type, id),
+				});
+				if (isSessionCurrent(queryClient, sessionEpoch))
+					void queryClient.invalidateQueries({ queryKey: ["availability"] });
 			}
 		},
 	});

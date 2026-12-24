@@ -12,6 +12,7 @@ import type { User } from "./lib/api";
 import { useMe } from "./lib/auth";
 import { useConfig } from "./lib/availability";
 import { Account } from "./routes/Account";
+import { Anime } from "./routes/Anime";
 import { Home } from "./routes/Home";
 import { Login } from "./routes/Login";
 import { Search } from "./routes/Search";
@@ -61,6 +62,7 @@ function Shell({ user }: { user: User }) {
 				<Routes location={state?.backgroundLocation ?? location}>
 					<Route path="/" element={<Home />} />
 					<Route path="/search" element={<Search />} />
+					<Route path="/anime" element={<Anime />} />
 					<Route path="/account" element={<Account user={user} />} />
 					<Route
 						path="/settings"

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { MediaDetail, MediaType } from "../lib/api";
 import { useConfig } from "../lib/availability";
 import { useTitle } from "../lib/browse";
@@ -26,10 +26,11 @@ export function DetailModal() {
 	// Opened from a card carries the browse view as backgroundLocation → go back
 	// to it. A direct /title/... load has no such history → return home instead
 	// of navigate(-1) walking the user out of the app.
-	const fromCard = Boolean(
-		(location.state as { backgroundLocation?: unknown } | null)
-			?.backgroundLocation,
-	);
+	const state = location.state as {
+		backgroundLocation?: unknown;
+		animeSearch?: string;
+	} | null;
+	const fromCard = Boolean(state?.backgroundLocation);
 	const close = useCallback(() => {
 		if (fromCard) {
 			navigate(-1);
@@ -88,7 +89,18 @@ export function DetailModal() {
 				</button>
 				{detail.isPending && <p className="p-8 text-app-subtle">Loading…</p>}
 				{detail.isError && (
-					<p className="p-8 text-status-error">Could not load this title.</p>
+					<div className="p-8">
+						<p className="text-status-error">Could not load this title.</p>
+						{state?.animeSearch && (
+							<Link
+								replace
+								to={`/search?${new URLSearchParams({ q: state.animeSearch })}`}
+								className="inline-block min-h-11 content-center underline focus-visible:outline-2 focus-visible:outline-app-accent"
+							>
+								Find title in Search
+							</Link>
+						)}
+					</div>
 				)}
 				{detail.data && (
 					// Keyed by title identity: in-modal navigation ("More like this"

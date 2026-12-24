@@ -16,6 +16,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from tasterr.api.account import router as account_router
 from tasterr.api.admin import router as admin_router
+from tasterr.api.anime import router as anime_router
 from tasterr.api.auth import router as auth_router
 from tasterr.api.availability import router as availability_router
 from tasterr.api.destinations import router as destinations_router
@@ -34,7 +35,9 @@ from tasterr.auth.sessions import sweep_expired
 from tasterr.auth.trakt import DeviceAttempt
 from tasterr.cache import Cache
 from tasterr.clients.errors import UpstreamRejected, UpstreamUnavailable
+from tasterr.clients.fribb import FribbClient
 from tasterr.clients.http import create_http_client
+from tasterr.clients.tenrai import TenraiClient
 from tasterr.clients.tmdb import CatalogNotConfigured
 from tasterr.db.engine import create_engine
 from tasterr.db.migrate import upgrade_to_head
@@ -47,7 +50,7 @@ CONTENT_SECURITY_POLICY = (
     "frame-ancestors 'none'; "
     "script-src 'self'; "
     "style-src 'self'; "
-    "img-src 'self' data: https://image.tmdb.org; "
+    "img-src 'self' data: https://image.tmdb.org https://cdn.myanimelist.net; "
     "connect-src 'self'; "
     "frame-src https://www.youtube.com; "
     "font-src 'self' data:; "
@@ -72,6 +75,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         started_app.state.engine = engine
         http = create_http_client()
         started_app.state.http = http
+        started_app.state.tenrai = TenraiClient(http)
+        fribb = FribbClient(http)
+        started_app.state.fribb = fribb
         try:
             await upgrade_to_head(engine)
             sessionmaker = async_sessionmaker(engine, expire_on_commit=False)
@@ -99,6 +105,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
+            await fribb.close()
             await http.aclose()
             await engine.dispose()
 
@@ -120,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(home_router, prefix="/api/v1")
     app.include_router(title_router, prefix="/api/v1")
     app.include_router(search_router, prefix="/api/v1")
+    app.include_router(anime_router, prefix="/api/v1")
     app.include_router(availability_router, prefix="/api/v1")
     app.include_router(destinations_router, prefix="/api/v1")
     app.include_router(request_router, prefix="/api/v1")

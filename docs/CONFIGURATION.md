@@ -33,9 +33,8 @@ Use `$$` for a literal dollar sign inline, and single-quote literal dollars in
 Compose file. See [Docker's substitution reference](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
 Never share rendered Compose configuration: it includes secrets.
 
-The example pins `2.4.0`, including linked accounts, metadata language, discovery
-exclusions, Jellyfin Continue Watching, sign-in choices, Seerr setup awareness and
-Trakt history. Read the [release notes](releases/v2.4.0.md) before upgrading.
+The example pins `2.5.0`, which adds [seasonal anime](#seasonal-anime).
+Read the [release notes](releases/v2.5.0.md) before upgrading.
 Configure at least one sign-in provider: Seerr, pinned Plex, or Jellyfin.
 Existing deployments should replace their Compose file in place and preserve the
 project name and data volume; moving to a new directory/project can select a new,
@@ -87,7 +86,7 @@ IP). Empty passwords are refused before any upstream call unless
 | Variable | Default | Purpose |
 |---|---|---|
 | `TASTERR_MEDIA_NETWORK` | unset | Existing external Docker network used only with `docker-compose.seerr-network.yml` when Seerr runs on this same Docker host in another Compose project. |
-| `TASTERR_IMAGE` | `ghcr.io/zacharyarthur/tasterr:2.4.0` in the published example; `tasterr:latest` in source Compose | Optional image tag/digest override. |
+| `TASTERR_IMAGE` | `ghcr.io/zacharyarthur/tasterr:2.5.0` in the published example; `tasterr:latest` in source Compose | Optional image tag/digest override. |
 | `TASTERR_HTTP_PORT` | `127.0.0.1:8000` | Host-side port or bind expression. Set `8000` or a specific LAN IP and port only for intentional direct LAN access. |
 | `TASTERR_ENV_FILE` | `.env` | Environment file loaded by the bundled Compose service. With an alternate file, pass the same file to Compose via `--env-file`. This is a Compose concern, not an application requirement. |
 
@@ -173,7 +172,7 @@ a migration. Continue Watching may show the previous language for up to five
 minutes after a change, until its existing per-user rail cache expires.
 
 Discovery exclusions apply to Home, additional rails, featured heroes, household
-picks, and related-title suggestions. Search, My List, Continue Watching, and direct
+picks, and related-title suggestions. Anime, Search, My List, Continue Watching, and direct
 title details remain accessible. Library hiding includes partially available TV and
 either regular or 4K availability reported by Seerr; pending/processing requests
 remain eligible. Excluded services match subscription availability in the configured
@@ -187,7 +186,7 @@ including any series with one watched episode, even when that history source is
 switched off for taste learning. Clearing the source's history restores eligibility
 unless another retained signal still excludes the title. Not interested always hides
 the member's dismissed titles from discovery, regardless of the watched setting.
-Search, My List, Continue Watching, and direct title detail remain accessible.
+Anime, Search, My List, Continue Watching, and direct title detail remain accessible.
 Household blend retains its existing veto for every participant's watched and
 dismissed titles, even with watched hiding off.
 
@@ -252,7 +251,7 @@ edit Settings again. The variable locks all method checkboxes and overrides,
 without replacing, the stored denylist. Removing it restores the previous choice;
 keep your session open and correct that choice before signing out. Omit the
 variable entirely to leave Settings editable. This setting is available in the
-example's pinned `2.4.0` image.
+example's pinned `2.5.0` image.
 
 ## Member accounts and taste sources
 
@@ -397,6 +396,41 @@ is read. Without pinning, usable sibling servers continue to work while the dead
 share is present. Plex's current access-removal flow is documented in
 [Managing Library Access](https://support.plex.tv/articles/201105738-creating-and-managing-server-shares/).
 
+## Seasonal anime
+
+Open **Anime** beside Search to browse the current quarter in Japan or jump to
+a published past or future season. The grid ranks entries by MyAnimeList member
+count. **Continuing** marks TV series that premiered in an earlier MAL quarter.
+The catalog includes watched, dismissed and available titles. It excludes known
+Rx, Hentai and Erotica entries using provider metadata. Unrated releases remain
+visible, so this filter does not guarantee suitability for children.
+
+Tasterr reads [MyAnimeList](https://myanimelist.net/) through
+[Tenrai](https://api.tenrai.org/documentation) and downloads the
+[Fribb anime list](https://github.com/Fribb/anime-lists) for TMDB links.
+No MAL account, client ID or new setting is required. Allow outbound HTTPS from
+the server to `api.tenrai.org` and `raw.githubusercontent.com`. The browser
+loads posters directly from `cdn.myanimelist.net`. That host can see the
+viewer's IP address and requested poster. Tasterr omits the referrer. If a proxy
+adds its own CSP, include this HTTPS origin only in `img-src`. Redact title IDs
+in anime request paths as well as search terms in proxy logs.
+
+A complete season or inventory stays fresh for six hours and can be served for
+one more day on failure. Tenrai may cache pages separately. Inconsistent totals
+can delay a refresh and a simultaneous addition and removal can escape detection.
+A season over 20 pages of 100 entries cannot load. If no complete copy is usable,
+retry later. After a 403, 429, or 503, the running server pauses all Tenrai
+requests for the full `Retry-After` delay, even when it exceeds a day. The
+minimum is one second. A missing or invalid delay defaults to 60 seconds.
+
+The mapping file refreshes on demand after one day. A previous copy remains
+usable for seven more days during a slow refresh or outage. Without a usable
+mapping file, select **Find title** to search manually. With the file available,
+a TV show or film missing a mapping may receive an exact TMDB lookup on click.
+After a lookup error, submit or edit the prefilled search to try again.
+TV availability describes the series. Select seasons and request a title in
+details as usual. A partially available version remains ineligible.
+
 ## HTTPS and trusted proxies
 
 Terminate TLS at a reverse proxy and prevent direct internet access to port 8000.
@@ -420,7 +454,7 @@ terms. Never attach raw access logs to an issue or release record.
 
 The application removes Uvicorn's identifying server header and applies the same
 browser policy to API, SPA, static, fallback, and error responses: a same-origin CSP
-with explicit TMDB-image and YouTube-frame allowances, frame denial, MIME-sniffing
+with explicit TMDB and MAL image and YouTube frame allowances, frame denial, MIME-sniffing
 protection, origin-only cross-origin referrers, and denied camera/geolocation/
 microphone permissions. The referrer policy preserves the origin identity required
 by YouTube trailers without disclosing household paths or search queries. HSTS is
@@ -467,8 +501,9 @@ without cached settings, unknown methods remain offered as before.
 
 For provider combinations and request-link options, see [Mixed setups](#mixed-setups).
 
-- TMDB unset or unavailable: health still responds, but catalog browsing reports a
-  generic unavailable state until TMDB recovers or is configured.
+- When TMDB is unset or unavailable, health and the seasonal anime catalog remain
+  accessible. TMDB searches and details need a configured, working TMDB connection
+  or usable cached results.
 - Seerr unset: TMDB browsing remains available to existing sessions; availability
   is Unknown and request controls are disabled. Plex sign-in remains available with
   `PLEX_SERVER_ID` and the secret key set; Jellyfin sign-in also remains available
@@ -533,6 +568,11 @@ Keep backups encrypted and access-controlled: they contain identities, taste
 signals, session material, and household viewing behavior.
 
 ## Upgrade and rollback
+
+Both v2.5.0 and v2.4.0 use revision `0010`. Record the running digest and
+validate a backup before upgrading. To return from v2.5.0 to v2.4.0, stop the
+writer and recreate the service using the previous v2.4.0 digest and the same
+volume. No Alembic downgrade is needed. The steps below cover older versions.
 
 Migration `0010` adds `watched_trakt` uniqueness and deletes rebuildable profile
 caches so one-watch-per-title scoring applies immediately. To roll back across
@@ -620,7 +660,7 @@ npx @devcontainers/cli exec --workspace-folder . bash -lc 'set -a; . /tmp/taster
 
 Never put live values in `.env.example`, the repository, command output, test
 fixtures, or evidence. Record only versions and generic exercised/skipped/pass/fail
-results. Every v2.4 release candidate must pass these live contracts and the full
+results. Every v2.5 release candidate must pass these live contracts and the full
 release gate before tagging, or record the narrow release-owner exception in
 [RELEASING.md section 5](RELEASING.md#5-run-live-seerr-plex-jellyfin-and-trakt-contracts).
 

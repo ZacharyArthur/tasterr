@@ -15,7 +15,7 @@ architecture, releasing, licensing, and vulnerability-reporting documents.
 
 Root and package metadata SHALL identify AGPL-3.0-only and the published image
 SHALL include its license text. The root quick start SHALL include a copyable
-Compose example using the current `2.4.0` GHCR image, loopback host publication,
+Compose example using the current `2.5.0` GHCR image, loopback host publication,
 and the named data volume.
 
 #### Scenario: New operator can deploy from living docs
@@ -23,7 +23,8 @@ and the named data volume.
 - **WHEN** an operator starts with the root README and an existing Seerr instance
 - **THEN** the linked configuration guide contains every required step and variable
   needed to start, expose intentionally, secure, keep logs private, back up, restore,
-  upgrade to v2.4.0, roll back across migrations `0010`–`0007` to v2.3.1 or
+  upgrade to v2.5.0, return to v2.4.0 at revision `0010`, roll back across
+  migrations `0010`–`0007` to v2.3.1 or
   migration `0006` to v1.1, and troubleshoot Tasterr
 
 #### Scenario: Maintainer can locate architectural boundaries
@@ -43,7 +44,7 @@ and the named data volume.
 
 - **WHEN** an operator deploys the README's published-image Compose example beside a
   populated `.env`
-- **THEN** Compose pulls `ghcr.io/zacharyarthur/tasterr:2.4.0`, publishes it on host
+- **THEN** Compose pulls `ghcr.io/zacharyarthur/tasterr:2.5.0`, publishes it on host
   loopback, and persists `/data` in the documented named volume
 
 #### Scenario: Environment sources are unambiguous
@@ -57,7 +58,7 @@ and the named data volume.
 
 ### Requirement: Public vulnerability reporting is private and actionable
 
-The root `SECURITY.md` SHALL identify v2.4.x as the supported stable line, direct
+The root `SECURITY.md` SHALL identify v2.5.x as the supported stable line, direct
 vulnerability reports to GitHub private vulnerability reporting, tell reporters not
 to disclose secrets or household data, and describe acknowledgement/remediation
 expectations. The release procedure SHALL require private vulnerability reporting,
@@ -72,12 +73,12 @@ releases, and protected version tags before stable publication.
 
 #### Scenario: Current supported line is clear
 
-- **WHEN** an operator or reporter checks the support table after v2.4 publication
-- **THEN** v2.4.x is supported and older or pre-release builds are not
+- **WHEN** an operator or reporter checks the support table after v2.5 publication
+- **THEN** v2.5.x is supported and older or pre-release builds are not
 
 #### Scenario: Public release checks repository security features
 
-- **WHEN** the operator prepares the v2.4.0 tag
+- **WHEN** the operator prepares the v2.5.0 tag
 - **THEN** the release checklist requires private reporting, secret scanning,
   dependency maintenance, immutable releases, and protected version tags first
 
@@ -103,6 +104,13 @@ External checks remain separate from the deterministic release command.
   access
 - **THEN** the release procedure still shows dependency audits, security/repository
   review, and live Seerr/Plex/Jellyfin/Trakt contracts as incomplete pre-tag requirements
+
+#### Scenario: V2.5.0 live gate is complete
+
+- **WHEN** the operator reaches the v2.5.0 tag step
+- **THEN** mandatory Seerr, owner/managed/shared Plex, Jellyfin and Trakt behavior
+  has a fresh automated pass, including every integration changed by the release
+- **AND** only documented absent-data cases skip, with generic evidence
 
 #### Scenario: V2.4.0 live gate is complete
 
@@ -146,6 +154,13 @@ exercised/skipped cases, known limitations, and migration-aware rollback basis.
 
 A live case MAY be recorded as skipped only when its documented data
 precondition is absent.
+
+#### Scenario: V2.5.0 evidence is complete before tagging
+
+- **WHEN** the operator reaches the `v2.5.0` tag step
+- **THEN** `docs/releases/v2.5.0.md` records every branch-verifiable required outcome,
+  tested Seerr/Plex/Jellyfin versions and Trakt API version, upgrade/rollback basis,
+  limitations and an approved disposition with no mandatory case unresolved
 
 #### Scenario: V2.4.0 evidence is complete before tagging
 
@@ -196,19 +211,19 @@ precondition is absent.
 
 ### Requirement: Stable versioning and release order are explicit
 
-The current stable release SHALL use SemVer `2.4.0` in backend/frontend package and
-lock metadata and Git tag `v2.4.0`.
+The current stable release SHALL use SemVer `2.5.0` in backend/frontend package and
+lock metadata and Git tag `v2.5.0`.
 
 #### Details
 
-The tag workflow SHALL publish `2.4.0`, `2.4`, `2`, and `latest` while leaving
+The tag workflow SHALL publish `2.5.0`, `2.5`, `2`, and `latest` while leaving
 the SHA candidate unchanged. Every template owner/repository marker MUST be
 replaced by the final coordinate before publication.
 
 #### Scenario: Stable tag follows the atomic merge
 
-- **WHEN** the v2.4.0 release preparation has passed review and been squash-merged
-- **THEN** the operator tags that releasable main commit `v2.4.0`, not an unmerged
+- **WHEN** the v2.5.0 release preparation has passed review and been squash-merged
+- **THEN** the operator tags that releasable main commit `v2.5.0`, not an unmerged
   change-branch commit
 
 #### Scenario: First stable tag follows the atomic merge
@@ -236,7 +251,7 @@ replaced by the final coordinate before publication.
 - **WHEN** the release-readiness change is merged and the main workflow publishes its
   immutable candidate
 - **THEN** the operator verifies both architectures, attestation, public visibility,
-  anonymous pull, and a disposable clean installation before creating `v2.4.0`
+  anonymous pull, and a disposable clean installation before creating `v2.5.0`
 
 #### Scenario: Public candidate precedes the stable tag
 
@@ -247,15 +262,15 @@ replaced by the final coordinate before publication.
 
 #### Scenario: Published image is verified
 
-- **WHEN** the stable image workflow finishes for `v2.4.0`
-- **THEN** the operator confirms `2.4.0`, `2.4`, `2`, `latest`, and the unchanged SHA
+- **WHEN** the stable image workflow finishes for `v2.5.0`
+- **THEN** the operator confirms `2.5.0`, `2.5`, `2`, `latest`, and the unchanged SHA
   candidate resolve to the release commit, verifies the stable manifest and
   attestation, and completes a fresh tagged-image deployment before publishing the
   immutable GitHub Release
 
 #### Scenario: Failed publication fixes forward
 
-- **WHEN** any verification fails after `v2.4.0` is published
+- **WHEN** any verification fails after `v2.5.0` is published
 - **THEN** the tag is never moved, deleted, or reused and remediation ships through
   protected main as the next patch release
 
@@ -348,7 +363,7 @@ named-volume persistence.
 ### Requirement: Stable aliases are verified before immutable publication
 
 Before the immutable GitHub Release, the release procedure SHALL verify that
-`2.4.0`, `2.4`, `2` and `latest` resolve to the release commit, the SHA candidate
+`2.5.0`, `2.5`, `2` and `latest` resolve to the release commit, the SHA candidate
 retains its recorded digest, and the stable manifest, artifact attestation and
 fresh tagged deployment pass.
 
@@ -360,11 +375,18 @@ fresh tagged deployment pass.
 
 ### Requirement: Rollback respects the prior release schema
 
-Immediate rollback from v2.4.0 SHALL target the immutable v2.3.1 digest only after
+Rollback from v2.5.0 to v2.4.0 SHALL use the known-good v2.4.0 digest and
+existing volume at revision `0010`. Rollback to v2.3.1 SHALL proceed only after
 restoring a validated matching backup or downgrading with the current image through
 `0010` → `0009` → `0008` → `0007` → `0006`, documenting all destructive limits.
 Rollback across migration `0006` to v1.1 SHALL first downgrade to `0005` with a v2
 image or restore a validated matching pre-upgrade backup.
+
+#### Scenario: Seasonal anime rollback preserves account data
+
+- **WHEN** an operator rolls back v2.5.0 to v2.4.0
+- **THEN** the operator stops the writer, verifies the backup and starts the
+  prior digest on the same volume without an Alembic downgrade
 
 #### Scenario: Previous stable image never opens the new schema
 

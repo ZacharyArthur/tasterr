@@ -4,11 +4,11 @@
 
 | Version | Supported |
 |---|---|
-| 2.4.x | Yes |
+| 2.5.x | Yes |
 | Pre-release and older builds | No |
 
-Security fixes are made on the current stable 2.4 line. Upgrade to the newest patch
-release before reporting an issue that may already be fixed.
+Security fixes are made on the stable 2.5 line after v2.5.0 publication. Upgrade to the newest
+patch release before reporting an issue that may already be fixed.
 
 ## Report a vulnerability privately
 

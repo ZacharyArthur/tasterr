@@ -2,8 +2,8 @@
 # beside it as .env, replace placeholders, and configure a sign-in provider.
 # Existing deployments: replace compose.yaml in place; keep the project name,
 # data volume, and existing .env. Run docker compose up -d from that directory.
-# Full reference: docs/CONFIGURATION.md. This example pins release 2.4.0.
-# Read docs/releases/v2.4.0.md before upgrading an existing deployment.
+# Full reference: docs/CONFIGURATION.md. This example pins release 2.5.0.
+# Read docs/releases/v2.5.0.md before upgrading an existing deployment.
 #
 # Two ways to supply application environment (they can be combined):
 # A) Inline environment: values are useful for NON-SECRETS, for example uncomment
@@ -25,7 +25,7 @@
 services:
   tasterr:
     # Optional TASTERR_IMAGE: published tag/digest; default is pinned below.
-    image: ${TASTERR_IMAGE:-ghcr.io/zacharyarthur/tasterr:2.4.0}
+    image: ${TASTERR_IMAGE:-ghcr.io/zacharyarthur/tasterr:2.5.0}
     restart: unless-stopped
     # Optional TASTERR_ENV_FILE: file injected into container; default .env.
     env_file: ${TASTERR_ENV_FILE:-.env}

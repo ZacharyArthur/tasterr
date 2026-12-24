@@ -13,6 +13,9 @@ flowchart LR
     D --> C["clients/: outbound HTTP"]
     U --> C
     C --> T["TMDB"]
+    C --> M["Tenrai · MyAnimeList seasons"]
+    C --> F["Fribb · anime mappings"]
+    B --> I["MyAnimeList poster CDN"]
     C --> S["Seerr"]
     C --> P["plex.tv + verified Plex Media Servers"]
     C --> J["Jellyfin"]
@@ -57,8 +60,21 @@ One discovery-filtering seam applies library/service exclusions and the caller's
 stored watched/dismissed titles to Home, heroes, additional rails, household picks,
 and detail recommendations. Watched hiding defaults on, even for disabled taste
 sources; Not interested always hides dismissed titles. Search, My List, Continue
-Watching, and direct details bypass discovery exclusions. Household blend also
+Watching, seasonal anime and direct details bypass discovery exclusions. Household blend also
 keeps its participant veto when generic watched hiding is off.
+
+Seasonal anime has a separate 32-key cache for the published inventory and
+complete Tenrai seasons. The client reads pages by MAL ID, checks distinct IDs
+against the advertised total before exclusions, then ranks eligible entries by
+members. A single shared Fribb refresh maintains the in-memory mapping from MAL
+IDs to typed TMDB IDs. The listing joins mappings at read time, so mapping
+recovery does not require a new season fetch. Neither cache holds member data.
+
+The grid hydrates availability only near the viewport, sharing each mapped
+series lookup across its cards. An explicit click can trigger a strict TMDB
+lookup when a usable mapping index lacks a TV or movie ID. This uses a fresh-only
+cache separate from ordinary Search. Ambiguous results go to Search. All requests
+use existing detail controls and permission checks.
 
 ## Identity, sessions, and requests
 
@@ -241,7 +257,8 @@ if the committed types drift, so browser contracts are never handwritten twice.
 
 ## Degradation and release shape
 
-TMDB failure removes catalog content with a generic error while health remains
+TMDB failure leaves seasonal anime listings and health available. Other TMDB reads report a
+generic error when no usable cache entry is
 available. Seerr unconfigured/down yields Unknown availability and disables or
 degrades requests without blanking browse results. Plex/token/server failures omit
 its Continue Watching contribution and delay history retry without failing Home.
