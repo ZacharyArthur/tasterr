@@ -4,11 +4,12 @@
 
 | Version | Supported |
 |---|---|
-| 2.5.x | Yes |
+| 2.5.x | Yes, starting with publication of v2.5.0 |
+| 2.4.x | Until v2.5.0 is published |
 | Pre-release and older builds | No |
 
-Security fixes are made on the stable 2.5 line after v2.5.0 publication. Upgrade to the newest
-patch release before reporting an issue that may already be fixed.
+Security fixes apply to the current stable line. Upgrade to its newest patch
+release before reporting an issue that may already be fixed.
 
 ## Report a vulnerability privately
 
