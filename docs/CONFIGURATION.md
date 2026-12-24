@@ -420,7 +420,9 @@ A complete season or inventory stays fresh for six hours and can be served for
 one more day on failure. Tenrai may cache pages separately. Inconsistent totals
 can delay a refresh and a simultaneous addition and removal can escape detection.
 A season over 20 pages of 100 entries cannot load. If no complete copy is usable,
-retry later. Repeated attempts during a provider cooldown do not bypass it.
+retry later. After a 403, 429, or 503, the running server pauses all Tenrai
+requests for the full `Retry-After` delay, even when it exceeds a day. The
+minimum is one second. A missing or invalid delay defaults to 60 seconds.
 
 The mapping file refreshes on demand after one day. A previous copy remains
 usable for seven more days during a slow refresh or outage. Without a usable

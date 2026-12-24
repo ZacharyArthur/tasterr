@@ -513,13 +513,15 @@ async def test_throttle_suppresses_every_key(
         ("soon", 60),
         ("-5", 60),
         ("1.5", 60),
+        ("9" * 400, 60),
         ("9" * 5000, 60),
         ("0", 1),
         ("5", 5),
-        ("999999", 86_400),
+        ("86401", 86_401),
+        ("999999", 999_999),
     ],
 )
-async def test_retry_after_is_bounded(
+async def test_retry_after_honors_full_delay_or_falls_back(
     client: TenraiClient, upstream: FakeTenrai, clock: FakeTime, header: str | None, seconds: int
 ) -> None:
     headers = {} if header is None else {"Retry-After": header}

@@ -6,6 +6,7 @@ a throttled or blocked response suppresses every key until its cooldown ends.
 
 import asyncio
 import logging
+import math
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -25,7 +26,6 @@ LOAD_SECONDS = 30.0
 CALL_GAP_SECONDS = 0.5
 FAILURE_COOLDOWN_SECONDS = 30.0
 DEFAULT_RETRY_AFTER = 60
-MAX_RETRY_AFTER = 86_400
 MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 MAX_PAGES = 20
 PAGE_SIZE = 100
@@ -287,13 +287,12 @@ class TenraiClient:
             raise UpstreamUnavailable("tenrai invalid response") from None
 
 
-def _retry_after(response: httpx.Response) -> int:
-    value = response.headers.get("Retry-After", "")
-    try:
-        seconds = int(value) if value.isdecimal() else DEFAULT_RETRY_AFTER
-    except ValueError:  # Python refuses to convert absurdly long digit strings.
-        seconds = DEFAULT_RETRY_AFTER
-    return min(max(seconds, 1), MAX_RETRY_AFTER)
+def _retry_after(response: httpx.Response) -> float:
+    value = response.headers.get("Retry-After", "").strip()
+    if not value.isascii() or not value.isdecimal():
+        return DEFAULT_RETRY_AFTER
+    seconds = float(value)
+    return max(seconds, 1.0) if math.isfinite(seconds) else DEFAULT_RETRY_AFTER
 
 
 def _explicit(row: _Anime) -> bool:
