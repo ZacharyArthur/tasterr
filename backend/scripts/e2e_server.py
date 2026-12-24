@@ -12,6 +12,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC
+from math import ceil
 from os import environ
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -25,7 +26,7 @@ from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tasterr.auth.deps import AuthedSession, get_db, require_session
-from tasterr.clients import tmdb, trakt
+from tasterr.clients import fribb, tenrai, tmdb, trakt
 from tasterr.clients.seerr import SeerrPermission
 from tasterr.db.models import LinkedAccount, User, utcnow
 from tasterr.main import create_app
@@ -102,16 +103,47 @@ def _summary(tmdb_id: int, media_type: Literal["movie", "tv"] = "movie") -> dict
 
 
 def _page(media_type: Literal["movie", "tv"] = "movie") -> dict[str, object]:
-    return {
-        "page": 1,
-        "total_pages": 1,
-        "results": [
-            _summary(tmdb_id, media_type) for tmdb_id in range(101, 129 if SCREENSHOTS else 108)
-        ],
-    }
+    results = [_summary(tmdb_id, media_type) for tmdb_id in range(101, 129 if SCREENSHOTS else 108)]
+    return {"page": 1, "total_pages": 1, "total_results": len(results), "results": results}
 
 
 MULTI_SEASON_SHOW = 106
+ANIME_MOVIE, ANIME_RELATED_MOVIE, ANIME_PARTIAL_SHOW = 301, 302, 303
+# Seerr MediaStatus: 4 partially available, 5 available.
+LIBRARY_STATUS = {102: 5, 104: 5, ANIME_PARTIAL_SHOW: 4}
+
+
+def _anime(mal_id: int, title: str, members: int, kind: str = "TV") -> dict[str, object]:
+    poster = f"https://cdn.myanimelist.net/images/anime/1000/{mal_id}"
+    return {
+        "mal_id": mal_id,
+        "images": {
+            "jpg": {"image_url": f"{poster}.jpg", "large_image_url": f"{poster}l.jpg"},
+        },
+        "title": f"Romanized {title}",
+        "title_english": title,
+        "title_japanese": f"架空の作品{mal_id}",
+        "type": kind,
+        "episodes": 1 if kind == "Movie" else 12,
+        "aired": {"from": "2026-01-10T00:00:00+00:00", "to": None},
+        "rating": "PG-13 - Teens 13 or older",
+        "score": 8.25,
+        "members": members,
+        "season": "winter",
+        "year": 2026,
+        "genres": [{"mal_id": 1, "type": "anime", "name": "Action"}],
+        "explicit_genres": [],
+    }
+
+
+# Ascending MAL ID, like the upstream read. The journey titles have the fewest
+# members, so they render below a screenful of filler.
+WINTER_ANIME = [
+    *(_anime(90000 + n, f"Winter Filler {n}", 100_000 - n) for n in range(1, 31)),
+    _anime(90101, "Copper Comet", 300, "Movie"),
+    _anime(90102, "Harbor Signals Season 2", 200),
+    _anime(90103, "Ember Lantern Season 3 Part 2", 100),
+]
 
 
 def _seasons() -> list[dict[str, object]]:
@@ -142,7 +174,11 @@ def _detail(tmdb_id: int, media_type: Literal["movie", "tv"]) -> dict[str, objec
         "videos": {"results": []},
         "images": {"logos": []},
         "credits": {"cast": [], "crew": []},
-        "recommendations": {"page": 1, "total_pages": 1, "results": []},
+        "recommendations": {
+            "page": 1,
+            "total_pages": 1,
+            "results": [_summary(ANIME_RELATED_MOVIE)] if tmdb_id == ANIME_MOVIE else [],
+        },
         "similar": {"page": 1, "total_pages": 1, "results": []},
         "watch/providers": {"results": {"US": {"flatrate": [], "rent": [], "buy": []}}},
         "release_dates": {
@@ -337,7 +373,7 @@ def build_fixture_router() -> APIRouter:
             return JSONResponse(status_code=422, content={"message": "Invalid title"})
         info = states.setdefault(
             (payload.mediaType, payload.mediaId),
-            {"status": 5 if payload.mediaId in (102, 104) else 1, "status4k": 1},
+            {"status": LIBRARY_STATUS.get(payload.mediaId, 1), "status4k": 1},
         )
         info["status4k" if payload.is4k else "status"] = 2
         return JSONResponse(status_code=201, content={"media": info})
@@ -345,8 +381,8 @@ def build_fixture_router() -> APIRouter:
     @router.get("/seerr/api/v1/{media_type}/{tmdb_id}")
     async def _media_status(media_type: Literal["movie", "tv"], tmdb_id: int) -> JSONResponse:
         info = states.get((media_type, tmdb_id))
-        if info is None and tmdb_id in (102, 104):
-            info = {"status": 5, "status4k": 1}
+        if info is None and tmdb_id in LIBRARY_STATUS:
+            info = {"status": LIBRARY_STATUS[tmdb_id], "status4k": 1}
         if info is not None:
             return JSONResponse(content={"mediaInfo": info})
         return JSONResponse(status_code=404, content={"message": "Not requested"})
@@ -373,6 +409,39 @@ def build_fixture_router() -> APIRouter:
     async def _title_detail(media_type: Literal["movie", "tv"], tmdb_id: int) -> dict[str, object]:
         return _detail(tmdb_id, media_type)
 
+    @router.get("/tenrai/v1/seasons")
+    async def _anime_seasons() -> dict[str, object]:
+        # Fixed past quarters keep the default selection independent of the clock.
+        return {
+            "pagination": {"last_visible_page": 1, "has_next_page": False},
+            "data": [{"year": 2026, "seasons": ["winter", "spring"]}],
+        }
+
+    @router.get("/tenrai/v1/seasons/{year}/{season}")
+    async def _anime_season(
+        year: int, season: str, page: int = 1, limit: int = 25
+    ) -> dict[str, object]:
+        entries = WINTER_ANIME if (year, season) == (2026, "winter") else []
+        shown = entries[(page - 1) * limit : page * limit]
+        last_page = max(1, ceil(len(entries) / limit))
+        return {
+            "pagination": {
+                "last_visible_page": last_page,
+                "has_next_page": page < last_page,
+                "current_page": page,
+                "items": {"count": len(shown), "total": len(entries), "per_page": limit},
+            },
+            "data": shown,
+        }
+
+    @router.get("/fribb/anime-list-full.json")
+    async def _anime_mappings() -> list[dict[str, object]]:
+        # Ember Lantern is deliberately absent, so it stays unresolved.
+        return [
+            {"mal_id": 90101, "type": "MOVIE", "themoviedb_id": {"movie": [ANIME_MOVIE]}},
+            {"mal_id": 90102, "type": "TV", "themoviedb_id": {"tv": ANIME_PARTIAL_SHOW}},
+        ]
+
     return router
 
 
@@ -382,6 +451,7 @@ def e2e_harness(static_dir: Path | None = None) -> Generator[E2EHarness]:
     compiled_spa = static_dir or Path(__file__).resolve().parents[2] / "frontend" / "dist"
     original_tmdb_base = tmdb.BASE
     original_trakt_auth, original_trakt_api = trakt.AUTH_BASE, trakt.API_BASE
+    original_tenrai_base, original_fribb_base = tenrai.BASE, fribb.BASE
     with TemporaryDirectory(prefix="tasterr-e2e-") as temporary:
         root = Path(temporary)
         settings = FixtureSettings(
@@ -397,6 +467,8 @@ def e2e_harness(static_dir: Path | None = None) -> Generator[E2EHarness]:
         )
         tmdb.BASE = TMDB_BASE
         trakt.AUTH_BASE = trakt.API_BASE = f"{ORIGIN}{FIXTURE_PREFIX}/trakt"
+        tenrai.BASE = f"{ORIGIN}{FIXTURE_PREFIX}/tenrai/v1"
+        fribb.BASE = f"{ORIGIN}{FIXTURE_PREFIX}/fribb/anime-list-full.json"
         try:
             app = create_app(settings)
             app.include_router(build_fixture_router())
@@ -404,6 +476,7 @@ def e2e_harness(static_dir: Path | None = None) -> Generator[E2EHarness]:
         finally:
             tmdb.BASE = original_tmdb_base
             trakt.AUTH_BASE, trakt.API_BASE = original_trakt_auth, original_trakt_api
+            tenrai.BASE, fribb.BASE = original_tenrai_base, original_fribb_base
 
 
 def main() -> None:

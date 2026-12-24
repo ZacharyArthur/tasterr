@@ -11,12 +11,14 @@ from scripts.e2e_server import (
     E2E_EMAIL,
     E2E_PASSWORD,
     E2E_SEERR_COOKIE,
+    FIXTURE_PREFIX,
+    ORIGIN,
     SEERR_BASE,
     TMDB_BASE,
     e2e_harness,
 )
 
-from tasterr.clients import tmdb
+from tasterr.clients import fribb, tenrai, tmdb
 
 
 def test_harness_is_ready_and_serves_only_invented_upstreams(
@@ -26,12 +28,14 @@ def test_harness_is_ready_and_serves_only_invented_upstreams(
     static_dir.mkdir()
     (static_dir / "index.html").write_text("fixture spa", encoding="utf-8")
     monkeypatch.setenv("SEERR_INTERNAL_URL", "https://live.invalid")
-    original_tmdb_base = tmdb.BASE
+    original_bases = tmdb.BASE, tenrai.BASE, fribb.BASE
 
     with e2e_harness(static_dir) as harness:
         root = harness.root
         assert harness.settings.seerr_internal_url == SEERR_BASE
         assert tmdb.BASE == TMDB_BASE
+        assert f"{ORIGIN}{FIXTURE_PREFIX}/tenrai/v1" == tenrai.BASE
+        assert f"{ORIGIN}{FIXTURE_PREFIX}/fribb/anime-list-full.json" == fribb.BASE
         with TestClient(harness.app) as client:
             assert client.get("/api/_e2e/ready").json() == {"ready": True}
 
@@ -76,7 +80,7 @@ def test_harness_is_ready_and_serves_only_invented_upstreams(
         assert (root / "tasterr.db").is_file()
 
     assert not root.exists()
-    assert original_tmdb_base == tmdb.BASE
+    assert original_bases == (tmdb.BASE, tenrai.BASE, fribb.BASE)
 
 
 def test_harness_never_inherits_operator_settings(

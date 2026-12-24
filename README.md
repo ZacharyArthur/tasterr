@@ -30,8 +30,12 @@ member, per-user taste signals and recommendations, and admin-managed metadata
 language, regions, services, rails, sign-in methods, and appearance. TMDB text,
 images, and trailers follow the chosen language with fallbacks; Tasterr's UI stays
 English. Watched titles are hidden from discovery by default, and **Not interested**
-always hides dismissed titles. Search, My List, Continue Watching, and direct
+always hides dismissed titles from discovery. Anime, Search, My List, Continue Watching, and direct
 details stay accessible. Admins can turn watched hiding off in Settings.
+
+Open [Anime](docs/CONFIGURATION.md#seasonal-anime) beside Search to browse past,
+current, and upcoming seasons ranked by MyAnimeList member count. The full
+season includes watched and dismissed titles. No MyAnimeList account is required.
 
 Users with a Plex link learn from bounded watch history and get Continue Watching
 from their Plex servers. These Plex features need no Plex URL or token

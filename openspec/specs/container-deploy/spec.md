@@ -149,10 +149,8 @@ error, and synthesized unhandled-error responses, SHALL set an application-owned
 Content Security Policy, deny ancestor framing, disable MIME sniffing, suppress
 cross-origin referrers to origin-only identity, and deny unused browser permissions.
 The policy MUST NOT disclose a request path or query string and MUST preserve the
-origin identity required by the existing YouTube trailer player. The Content
-Security Policy SHALL
-default to same-origin resources, allow only the existing TMDB image and YouTube
-trailer surfaces, and forbid object embedding. A one-year HSTS header SHALL be set
+origin identity required by the existing YouTube trailer player.
+A one-year HSTS header SHALL be set
 only when the effective request scheme is HTTPS after trusted-proxy processing.
 
 #### Scenario: Search text is absent from production logs
@@ -192,3 +190,11 @@ only when the effective request scheme is HTTPS after trusted-proxy processing.
 - **THEN** the response includes the one-year HSTS policy
 - **AND WHEN** the effective request scheme is direct or forwarded untrusted HTTP
 - **THEN** the response omits HSTS
+
+### Requirement: Limited external image and trailer sources
+
+Content Security Policy SHALL default to same-origin resources, forbid object embedding and allow only the existing TMDB image and YouTube trailer surfaces plus `https://cdn.myanimelist.net` for images. Browser API connections SHALL remain same-origin. MAL poster requests SHALL omit the referrer.
+
+#### Scenario: Poster access grants no script or API access
+- **WHEN** the SPA displays a MAL poster
+- **THEN** the poster host is allowed only in img-src, receives no referrer and cannot supply scripts, frames or browser API responses

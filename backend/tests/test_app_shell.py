@@ -16,7 +16,8 @@ EXPECTED_SECURITY_HEADERS = {
     "content-security-policy": (
         "default-src 'self'; base-uri 'self'; object-src 'none'; "
         "frame-ancestors 'none'; script-src 'self'; style-src 'self'; "
-        "img-src 'self' data: https://image.tmdb.org; connect-src 'self'; "
+        "img-src 'self' data: https://image.tmdb.org https://cdn.myanimelist.net; "
+        "connect-src 'self'; "
         "frame-src https://www.youtube.com; font-src 'self' data:; form-action 'self'"
     ),
     "x-frame-options": "DENY",

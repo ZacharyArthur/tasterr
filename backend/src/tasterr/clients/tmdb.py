@@ -8,12 +8,13 @@ The api_key is attached server-side only and never surfaces to a client.
 
 import asyncio
 import re
-from typing import Literal, TypeVar
+from typing import Literal, Self, TypeVar
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, RootModel, ValidationError, model_validator
 
 from tasterr.cache import Cache, CacheOpts
+from tasterr.catalog.models import MAX_TMDB_ID
 from tasterr.clients.errors import UpstreamRejected, UpstreamUnavailable
 from tasterr.runtime_settings import LANGUAGE_PATTERN
 
@@ -38,6 +39,7 @@ TTL_DISCOVER = CacheOpts(ttl=45 * 60, stale=12 * 3600)
 TTL_TRENDING = CacheOpts(ttl=30 * 60, stale=6 * 3600)
 TTL_DETAIL = CacheOpts(ttl=6 * 3600, stale=2 * 24 * 3600)
 TTL_SEARCH = CacheOpts(ttl=5 * 60, stale=5 * 60)
+TTL_IDENTITY = CacheOpts(ttl=TTL_SEARCH.ttl, stale=0)
 
 
 class CatalogNotConfigured(Exception):
@@ -73,6 +75,49 @@ class TmdbMediaPage(BaseModel):
     page: int = 1
     total_pages: int = 1
     results: list[TmdbMediaResult] = []
+
+
+class _MatchResult(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    id: int = Field(gt=0, le=MAX_TMDB_ID)
+
+
+class _MatchPerson(_MatchResult):
+    media_type: Literal["person"]
+
+
+class TmdbMatchTitle(_MatchResult):
+    media_type: MediaType
+    title: str | None = None
+    name: str | None = None
+    original_title: str | None = None
+    original_name: str | None = None
+    release_date: str | None = None
+    first_air_date: str | None = None
+    original_language: str = Field(pattern=r"^\S+$")
+    genre_ids: list[int]
+
+
+class _MultiplePages(Exception):
+    """A valid paged search is inconclusive and must not enter the identity cache."""
+
+
+class _MatchPage(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    page: int = Field(ge=1, le=1)
+    total_pages: int = Field(ge=0)
+    total_results: int = Field(ge=0)
+    results: list[_MatchPerson | TmdbMatchTitle]
+
+    @model_validator(mode="after")
+    def complete(self) -> Self:
+        if self.total_pages > 1:
+            raise _MultiplePages
+        if self.total_results != len(self.results) or (self.results and self.total_pages == 0):
+            raise ValueError("inconsistent tmdb search pagination")
+        return self
 
 
 class TmdbGenre(BaseModel):
@@ -402,6 +447,23 @@ class TmdbClient:
         }
         return await self._cached("/search/multi", params, TTL_SEARCH, TmdbMediaPage)
 
+    async def identity_search(self, query: str) -> list[TmdbMatchTitle] | None:
+        params: dict[str, str | int] = {
+            "language": ENGINE_LANGUAGE,
+            "query": query,
+            "include_adult": "false",
+            "page": 1,
+        }
+        try:
+            page = await self._cached(
+                "/search/multi", params, TTL_IDENTITY, _MatchPage, namespace="identity:"
+            )
+        except _MultiplePages:
+            return None
+        except UpstreamRejected:
+            raise UpstreamUnavailable("tmdb identity search failed") from None
+        return [row for row in page.results if isinstance(row, TmdbMatchTitle)]
+
     async def detail(
         self, media: MediaType, tmdb_id: int, region: str, *, language: str
     ) -> TmdbDetail:
@@ -464,11 +526,17 @@ class TmdbClient:
             raise UpstreamUnavailable("unexpected tmdb response shape") from error
 
     async def _cached(
-        self, path: str, params: dict[str, str | int], opts: CacheOpts, model: type[M]
+        self,
+        path: str,
+        params: dict[str, str | int],
+        opts: CacheOpts,
+        model: type[M],
+        *,
+        namespace: str = "",
     ) -> M:
         if self._api_key is None:
             raise CatalogNotConfigured
-        key = _cache_key(path, params)
+        key = namespace + _cache_key(path, params)
 
         async def loader() -> M:
             data = await self._request(path, params)

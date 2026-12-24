@@ -27,6 +27,10 @@ export type MediaSummary = components["schemas"]["MediaSummary"];
 export type MediaDetail = components["schemas"]["MediaDetail"];
 export type SeasonSummary = components["schemas"]["SeasonSummary"];
 export type SearchResponse = components["schemas"]["SearchResponse"];
+export type AnimePeriod = components["schemas"]["AnimePeriod"];
+export type AnimeInventory = components["schemas"]["AnimeInventory"];
+export type AnimeCard = components["schemas"]["AnimeCard"];
+export type AnimeTarget = components["schemas"]["AnimeTarget"];
 export type MediaType = MediaSummary["media_type"];
 export type Availability = components["schemas"]["Availability"];
 export type RequestResponse = components["schemas"]["RequestResponse"];
@@ -196,6 +200,29 @@ export function getHome(): Promise<HomeFeed> {
 	return request<HomeFeed>("/api/v1/home");
 }
 
+const ANIME_SEASONS = "/api/v1/anime/seasons";
+
+export function getAnimeInventory() {
+	return request<AnimeInventory>(ANIME_SEASONS);
+}
+
+export function getAnimeSeason({ year, season }: AnimePeriod) {
+	return request<components["schemas"]["AnimeListing"]>(
+		`${ANIME_SEASONS}/${year}/${season}`,
+	);
+}
+
+export function matchAnime(
+	{ year, season }: AnimePeriod,
+	malId: number,
+	signal: AbortSignal,
+) {
+	return request<components["schemas"]["AnimeMatch"]>(
+		`${ANIME_SEASONS}/${year}/${season}/${malId}/match`,
+		{ signal },
+	);
+}
+
 export function getRails(cursor: number): Promise<RailsPage> {
 	return request<RailsPage>(`/api/v1/rails?cursor=${cursor}`);
 }
@@ -262,7 +289,7 @@ export function testConnection(
 }
 
 /** Batch-hydrate library status for the given titles (SPEC §6). */
-const AVAILABILITY_BATCH_SIZE = 100;
+export const AVAILABILITY_BATCH_SIZE = 100;
 
 export async function postAvailability(
 	items: { media_type: MediaType; id: number }[],
