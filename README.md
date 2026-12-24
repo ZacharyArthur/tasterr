@@ -18,10 +18,10 @@ stack. It combines the TMDB catalog in your household's metadata language with
 optional linked Plex, Seerr, Jellyfin, and Trakt accounts, library state, and
 requests, then learns a separate taste profile for each signed-in user.
 
-The pinned `2.4.0` image includes linked accounts, direct Plex/Jellyfin sign-in,
-metadata language, discovery exclusions, Jellyfin Continue Watching, sign-in choices,
-Seerr setup awareness, and Trakt history. Read the
-[release notes](docs/releases/v2.4.0.md) before upgrading: watched hiding starts on,
+The pinned `2.5.0` image adds [seasonal anime](docs/releases/v2.5.0.md)
+ranked by MyAnimeList members. Upgrading from v2.4.0 requires no database
+migration or new settings. From older versions, read the
+[v2.4.0 upgrade notes](docs/releases/v2.4.0.md) first. Watched hiding starts on,
 and rollback across migrations `0007`–`0010` can delete accounts and history.
 
 The current source supports Plex, Jellyfin, or local Seerr sign-in, composed discovery rails,
@@ -193,7 +193,7 @@ docker compose up -d
 curl --fail http://127.0.0.1:8000/api/v1/health
 ```
 
-The example pins the `2.4.0` image. See the [configuration
+The example pins the `2.5.0` image. See the [configuration
 reference](docs/CONFIGURATION.md) for networking, secrets, and upgrades.
 
 ## Living documentation

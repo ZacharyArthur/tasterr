@@ -1,11 +1,11 @@
 # Releasing
 
 This procedure is for stable releases. The current package version is
-`2.4.0`, its Git tag is `v2.4.0`, and its image is published by the `image` workflow
+`2.5.0`, its Git tag is `v2.5.0`, and its image is published by the `image` workflow
 only after all release changes are squash-merged to protected `main`.
 
-The account work and eight subsequent feature changes ship in
-[v2.4.0](releases/v2.4.0.md). Choose each release version during preparation.
+Seasonal anime browsing ships in
+[v2.5.0](releases/v2.5.0.md). Choose each release version during preparation.
 Update backend `pyproject.toml` and `uv.lock`, frontend
 `package.json` and `package-lock.json`, the published tag in `compose.example.yaml`,
 the release-boundary notes in `.env.example` and README, this procedure, the supported line
@@ -15,12 +15,10 @@ then rename `docs/releases/unreleased.md` to `docs/releases/vX.Y.Z.md` and
 complete its evidence. Update links to the renamed notes and start a fresh
 unreleased file when the next changes arrive.
 
-Review linked-account and `/account` behavior, optional Plex/Seerr/Jellyfin sign-in,
-initials avatars, all five taste sources, metadata language, default-on watched
-hiding, Jellyfin Continue Watching, sign-in choices, Seerr setup awareness, Trakt
-development-app setup, and the 90-day absolute session cap in release notes.
-Call out new environment variables, migrations `0007`–`0010`, one forced re-sign-in, and the
-destructive downgrade limits from [CONFIGURATION.md](CONFIGURATION.md#upgrade-and-rollback).
+Document the catalog and mapping hosts, browser poster requests and fallback
+search. Check the [upgrade and rollback instructions](CONFIGURATION.md#upgrade-and-rollback)
+for both v2.4.0 and older deployments. Preserve the warnings for migrations
+`0007`–`0010` in the [v2.4.0 notes](releases/v2.4.0.md).
 
 ## 1. Prepare the required devcontainer
 
@@ -60,7 +58,7 @@ native image/Compose smoke sequentially. Any failure blocks the release.
 npx @devcontainers/cli exec --workspace-folder . just release-check
 ```
 
-Record the date and result in `docs/releases/v2.4.0.md`. This command intentionally
+Record the date and result in `docs/releases/v2.5.0.md`. This command intentionally
 does not imply that audits, security review, or live contracts passed.
 
 The committed evidence file is the pre-tag record. Write it so it remains true after
@@ -233,35 +231,35 @@ pushes.
 After every pre-tag release-record field is final, create and push the annotated tag:
 
 ```console
-npx @devcontainers/cli exec --workspace-folder . git tag -a v2.4.0 -m "v2.4.0"
-npx @devcontainers/cli exec --workspace-folder . git push origin v2.4.0
+npx @devcontainers/cli exec --workspace-folder . git tag -a v2.5.0 -m "v2.5.0"
+npx @devcontainers/cli exec --workspace-folder . git push origin v2.5.0
 ```
 
-Wait for the image workflow. It must publish `2.4.0`, `2.4`, `2`, and `latest`, and
+Wait for the image workflow. It must publish `2.5.0`, `2.5`, `2`, and `latest`, and
 leave the existing `sha-<full-commit>` candidate unchanged. Inspect the stable
 manifest and confirm both platforms:
 
 ```console
-npx @devcontainers/cli exec --workspace-folder . docker buildx imagetools inspect ghcr.io/zacharyarthur/tasterr:2.4.0
+npx @devcontainers/cli exec --workspace-folder . docker buildx imagetools inspect ghcr.io/zacharyarthur/tasterr:2.5.0
 ```
 
 Verify the stable image attestation:
 
 ```console
-gh attestation verify oci://ghcr.io/zacharyarthur/tasterr:2.4.0 -R ZacharyArthur/tasterr
+gh attestation verify oci://ghcr.io/zacharyarthur/tasterr:2.5.0 -R ZacharyArthur/tasterr
 ```
 
 Perform a fresh install in an empty directory with a new external network, disposable
 `.env`, and new Compose project. Set
-`TASTERR_IMAGE=ghcr.io/zacharyarthur/tasterr:2.4.0`, run `docker compose pull` and
+`TASTERR_IMAGE=ghcr.io/zacharyarthur/tasterr:2.5.0`, run `docker compose pull` and
 `docker compose up -d --no-build`, then verify health, SPA serving, non-root uid, and
 named-volume persistence. Delete every disposable resource after verification.
 
 Publish release notes only after the applicable manifest, attestation, and fresh
 install checks pass. Summarize user-visible changes, upgrade steps, and known
-limitations; then pin the `2.4.0` digest as the released artifact without reproducing
-private evidence. Publish v2.4.0 with repository immutability enabled only after
-`2.4.0`, `2.4`, `2`, and `latest`
+limitations; then pin the `2.5.0` digest as the released artifact without reproducing
+private evidence. Publish v2.5.0 with repository immutability enabled only after
+`2.5.0`, `2.5`, `2`, and `latest`
 resolve to the expected release commit, the `sha-<full-commit>` candidate retains its
 recorded pre-tag digest, and the tagged clean-install smoke passes.
 
@@ -285,7 +283,12 @@ documented in [CONFIGURATION.md](CONFIGURATION.md). To roll back an image-only c
 set `TASTERR_IMAGE` to the preceding known-good digest and force-recreate the service
 against the existing volume. If a migration is not backward-compatible, stop the
 writer and restore the matching pre-upgrade backup before starting the old digest.
-The immediate rollback target is the known-good v2.3.1 digest, whose database
+
+The immediate rollback target for v2.5.0 is the known-good v2.4.0 digest.
+Both images use revision `0010`. Stop the writer and reuse the volume without
+a database downgrade.
+
+For older installations, the next rollback target is v2.3.1, whose database
 revision is `0006`. That image requires Seerr and ignores `PLEX_SERVER_ID`,
 `JELLYFIN_*`, `TASTERR_SIGN_IN_METHODS` and saved sign-in choices: Plex membership
 pinning and sign-in restrictions cease to apply, and Seerr gates sign-in again.
@@ -297,7 +300,7 @@ For the v2.4.0 account and Trakt changes, follow the revision-specific
 `0010` → `0009` → `0008` → `0007` → `0006` downgrade limits in CONFIGURATION.md
 before starting an older image, or restore the matching backup. Downgrades can
 remove Trakt links/history, source preferences, Jellyfin accounts/history, users
-without Seerr, their local data, and every session. While the current v2.4.0 image
+without Seerr, their local data, and every session. While the v2.4.0 image
 is selected and the writer stopped, use the CONFIGURATION.md Alembic command with
 `command.downgrade(c,'0006')` before selecting v2.3.1. Never start v2.3.1 on the
 `0010` database.

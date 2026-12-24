@@ -33,9 +33,8 @@ Use `$$` for a literal dollar sign inline, and single-quote literal dollars in
 Compose file. See [Docker's substitution reference](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
 Never share rendered Compose configuration: it includes secrets.
 
-The example pins `2.4.0`, including linked accounts, metadata language, discovery
-exclusions, Jellyfin Continue Watching, sign-in choices, Seerr setup awareness and
-Trakt history. Read the [release notes](releases/v2.4.0.md) before upgrading.
+The example pins `2.5.0`, which adds [seasonal anime](#seasonal-anime).
+Read the [release notes](releases/v2.5.0.md) before upgrading.
 Configure at least one sign-in provider: Seerr, pinned Plex, or Jellyfin.
 Existing deployments should replace their Compose file in place and preserve the
 project name and data volume; moving to a new directory/project can select a new,
@@ -87,7 +86,7 @@ IP). Empty passwords are refused before any upstream call unless
 | Variable | Default | Purpose |
 |---|---|---|
 | `TASTERR_MEDIA_NETWORK` | unset | Existing external Docker network used only with `docker-compose.seerr-network.yml` when Seerr runs on this same Docker host in another Compose project. |
-| `TASTERR_IMAGE` | `ghcr.io/zacharyarthur/tasterr:2.4.0` in the published example; `tasterr:latest` in source Compose | Optional image tag/digest override. |
+| `TASTERR_IMAGE` | `ghcr.io/zacharyarthur/tasterr:2.5.0` in the published example; `tasterr:latest` in source Compose | Optional image tag/digest override. |
 | `TASTERR_HTTP_PORT` | `127.0.0.1:8000` | Host-side port or bind expression. Set `8000` or a specific LAN IP and port only for intentional direct LAN access. |
 | `TASTERR_ENV_FILE` | `.env` | Environment file loaded by the bundled Compose service. With an alternate file, pass the same file to Compose via `--env-file`. This is a Compose concern, not an application requirement. |
 
@@ -252,7 +251,7 @@ edit Settings again. The variable locks all method checkboxes and overrides,
 without replacing, the stored denylist. Removing it restores the previous choice;
 keep your session open and correct that choice before signing out. Omit the
 variable entirely to leave Settings editable. This setting is available in the
-example's pinned `2.4.0` image.
+example's pinned `2.5.0` image.
 
 ## Member accounts and taste sources
 
@@ -570,6 +569,11 @@ signals, session material, and household viewing behavior.
 
 ## Upgrade and rollback
 
+Both v2.5.0 and v2.4.0 use revision `0010`. Record the running digest and
+validate a backup before upgrading. To return from v2.5.0 to v2.4.0, stop the
+writer and recreate the service using the previous v2.4.0 digest and the same
+volume. No Alembic downgrade is needed. The steps below cover older versions.
+
 Migration `0010` adds `watched_trakt` uniqueness and deletes rebuildable profile
 caches so one-watch-per-title scoring applies immediately. To roll back across
 it, stop the writer, back up and validate the database, then use the current
@@ -656,7 +660,7 @@ npx @devcontainers/cli exec --workspace-folder . bash -lc 'set -a; . /tmp/taster
 
 Never put live values in `.env.example`, the repository, command output, test
 fixtures, or evidence. Record only versions and generic exercised/skipped/pass/fail
-results. Every v2.4 release candidate must pass these live contracts and the full
+results. Every v2.5 release candidate must pass these live contracts and the full
 release gate before tagging, or record the narrow release-owner exception in
 [RELEASING.md section 5](RELEASING.md#5-run-live-seerr-plex-jellyfin-and-trakt-contracts).
 
