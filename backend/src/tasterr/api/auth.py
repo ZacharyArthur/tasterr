@@ -6,10 +6,12 @@ tokens, and cookies never appear in logs.
 """
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Annotated, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -31,9 +33,9 @@ from tasterr.auth.sessions import revoke_session
 from tasterr.cache import Cache, CacheOpts
 from tasterr.catalog.resume import continue_watching_key
 from tasterr.clients.errors import UpstreamRejected, UpstreamUnavailable
-from tasterr.clients.jellyfin import JellyfinClient
+from tasterr.clients.jellyfin import JellyfinClient, JellyfinUser
 from tasterr.clients.plex import PlexAuthClient
-from tasterr.clients.seerr import SeerrAuthClient, SeerrClient, SeerrLoginSupport
+from tasterr.clients.seerr import SeerrAuthClient, SeerrClient, SeerrLogin, SeerrLoginSupport
 from tasterr.db.models import Provider, User
 from tasterr.runtime_settings import RuntimeSettings, SignInMethod
 from tasterr.settings import Settings, get_settings
@@ -426,6 +428,53 @@ async def jellyfin_login(
             logger.info("auth: jellyfin login rejected by seerr")
         except UpstreamUnavailable:
             seerr_unavailable = True
+    return await _finish_jellyfin_login(
+        request, response, ctx, db, settings, account, login, seerr_unavailable
+    )
+
+
+class JellyfinSessionRequest(BaseModel):
+    user_id: str = Field(pattern=r"^[a-fA-F0-9-]{32,36}$")
+
+
+@router.post(
+    "/auth/jellyfin/session",
+    response_model=UserResponse,
+    dependencies=[Depends(require_same_origin), Depends(login_rate_limit)],
+)
+async def jellyfin_session_login(
+    payload: JellyfinSessionRequest,
+    request: Request,
+    response: Response,
+    bearer: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+    ctx: Annotated[AuthContext, Depends(get_jellyfin_sign_in_context)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> UserResponse:
+    assert ctx.jellyfin is not None
+    if not bearer or not re.fullmatch(r"[a-zA-Z0-9._~-]{1,512}", bearer.credentials):
+        raise HTTPException(status_code=401, detail="Sign-in failed")
+    try:
+        account = await ctx.jellyfin.current_user(bearer.credentials)
+    except UpstreamRejected as error:
+        raise HTTPException(status_code=401, detail="Sign-in failed") from error
+    except UpstreamUnavailable as error:
+        raise HTTPException(status_code=502, detail=UPSTREAM_DOWN) from error
+    if account.policy.is_disabled or account.id.lower() != payload.user_id.lower():
+        raise HTTPException(status_code=401, detail="Sign-in failed")
+    return await _finish_jellyfin_login(request, response, ctx, db, settings, account, None, False)
+
+
+async def _finish_jellyfin_login(
+    request: Request,
+    response: Response,
+    ctx: AuthContext,
+    db: AsyncSession,
+    settings: Settings,
+    account: JellyfinUser,
+    login: SeerrLogin | None,
+    seerr_unavailable: bool,
+) -> UserResponse:
     try:
         user, token = await complete_login(
             db,

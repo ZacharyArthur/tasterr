@@ -34,6 +34,7 @@ EXPECTED_GUARDS = {
         "login_rate_limit",
     },
     ("POST", "/api/v1/auth/jellyfin"): {"require_same_origin", "login_rate_limit"},
+    ("POST", "/api/v1/auth/jellyfin/session"): {"require_same_origin", "login_rate_limit"},
     ("POST", "/api/v1/account/links/plex/pin"): {
         "require_same_origin",
         "mutation_rate_limit",
@@ -80,6 +81,7 @@ AUTHENTICATED_MUTATIONS = {
         ("POST", "/api/v1/auth/plex/pin/poll"),
         ("POST", "/api/v1/auth/local"),
         ("POST", "/api/v1/auth/jellyfin"),
+        ("POST", "/api/v1/auth/jellyfin/session"),
     }
 }
 

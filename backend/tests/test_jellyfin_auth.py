@@ -79,6 +79,44 @@ def jellyfin_harness(
     return JellyfinHarness(create_app(settings), settings.database_path, upstream)
 
 
+def test_existing_session_proves_profile_without_logging_it_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness = jellyfin_harness(tmp_path, monkeypatch)
+    with TestClient(harness.app) as client:
+        response = client.post(
+            "/api/v1/auth/jellyfin/session",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+            json={"user_id": USER_ID},
+        )
+        assert response.status_code == 200
+        assert TOKEN not in response.text and TOKEN not in response.headers["set-cookie"]
+        assert client.get("/api/v1/auth/me").json() == response.json()
+    calls = harness.upstream.requests
+    assert calls[0].url.path == "/Users/Me"
+    assert TOKEN in calls[0].headers["authorization"]
+    assert all(call.url.path != "/Sessions/Logout" for call in calls)
+    assert all(TOKEN not in str(call.url) for call in calls)
+
+
+@pytest.mark.parametrize("failure", ["missing", "rejected", "disabled", "mismatch", "outage"])
+def test_session_exchange_rejects_unproven_profiles(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    harness = jellyfin_harness(tmp_path, monkeypatch)
+    harness.upstream.disabled = failure == "disabled"
+    harness.upstream.user_status = {"rejected": 401, "outage": 503}.get(failure, 200)
+    with TestClient(harness.app) as client:
+        response = client.post(
+            "/api/v1/auth/jellyfin/session",
+            headers={} if failure == "missing" else {"Authorization": f"Bearer {TOKEN}"},
+            json={"user_id": "b" * 32 if failure == "mismatch" else USER_ID},
+        )
+        assert response.status_code == (502 if failure == "outage" else 401)
+        assert "set-cookie" not in response.headers
+        assert client.get("/api/v1/auth/me").status_code == 401
+
+
 @pytest.mark.parametrize("logout_status", [204, 401, 503])
 def test_success_stores_only_id_and_failed_logout_still_signs_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, logout_status: int

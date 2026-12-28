@@ -123,6 +123,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/jellyfin/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Jellyfin Session Login */
+        post: operations["jellyfin_session_login_api_v1_auth_jellyfin_session_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/me": {
         parameters: {
             query?: never;
@@ -1016,6 +1033,11 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** JellyfinSessionRequest */
+        JellyfinSessionRequest: {
+            /** User Id */
+            user_id: string;
+        };
         /** LanguagesResponse */
         LanguagesResponse: {
             /** Languages */
@@ -1862,6 +1884,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["JellyfinLoginRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    jellyfin_session_login_api_v1_auth_jellyfin_session_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JellyfinSessionRequest"];
             };
         };
         responses: {

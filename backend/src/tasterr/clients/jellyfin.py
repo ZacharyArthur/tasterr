@@ -122,6 +122,13 @@ class JellyfinClient:
         except ValueError:
             raise UpstreamRejected(200) from None
 
+    async def current_user(self, token: str) -> JellyfinUser:
+        response = await self._request("GET", "/Users/Me", token=token)
+        try:
+            return JellyfinUser.model_validate_json(response.content, strict=True)
+        except ValueError:
+            raise UpstreamRejected(200) from None
+
     async def logout(self, token: str) -> None:
         await self._request("POST", "/Sessions/Logout", token=token)
 

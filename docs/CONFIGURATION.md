@@ -81,6 +81,18 @@ an account; attempts are bounded only by Tasterr's login bucket (10/min per clie
 IP). Empty passwords are refused before any upstream call unless
 `JELLYFIN_ALLOW_EMPTY_PASSWORD=true`, including Jellyfin and Seerr-via-Jellyfin links.
 
+## Native Moonfin sessions
+
+Build the server from this fork with Jellyfin sign-in enabled. Existing users
+should link their Jellyfin identity under Account first to avoid creating a
+separate profile. A native client can POST to `/api/v1/auth/jellyfin/session`
+with its Jellyfin bearer token in the Authorization header and the expected
+`user_id` in JSON. Use HTTPS with a trusted server and redact authorization
+headers and cookies at the reverse proxy. The server verifies the identity
+against its configured Jellyfin server and issues its own session cookie. It
+does not store the submitted token, log out the player or authenticate to Seerr
+using that token. Normal sign-in limits and session expiry apply.
+
 ## Compose-only variables
 
 | Variable | Default | Purpose |
