@@ -902,6 +902,9 @@ export interface components {
             ok: boolean;
             /** Detail */
             detail: string;
+            /** Plex Routes */
+            plex_routes?: components["schemas"]["PlexRouteResult"][];
+            plex_status?: components["schemas"]["PlexRouteStatus"] | null;
         };
         /** DeleteAccountBody */
         DeleteAccountBody: {
@@ -1182,6 +1185,25 @@ export interface components {
             /** Android Intent Url */
             android_intent_url?: string | null;
         };
+        /** PlexRouteResult */
+        PlexRouteResult: {
+            /** Label */
+            label: string;
+            /** Route Id */
+            route_id: string | null;
+            /** Latency Ms */
+            latency_ms: number | null;
+        };
+        /** PlexRouteStatus */
+        PlexRouteStatus: {
+            /**
+             * Health
+             * @enum {string}
+             */
+            health: "untested" | "working" | "fallback" | "unavailable";
+            /** Last Success Ms */
+            last_success_ms: number | null;
+        };
         /** ProviderInfo */
         ProviderInfo: {
             /** Provider Id */
@@ -1401,6 +1423,8 @@ export interface components {
              * @default []
              */
             disabled_sign_in_methods: ("plex" | "jellyfin" | "seerr")[];
+            /** Plex Route */
+            plex_route?: string | null;
             appearance?: components["schemas"]["Appearance"];
         };
         /** SearchResponse */
@@ -1491,13 +1515,14 @@ export interface components {
         /** SettingsResponse */
         SettingsResponse: {
             settings: components["schemas"]["RuntimeSettings"];
+            plex_status: components["schemas"]["PlexRouteStatus"];
             /** Rail Types */
             rail_types: components["schemas"]["RailTypeDescriptor"][];
             /**
              * Locked Fields
              * @default []
              */
-            locked_fields: ("hide_library_items" | "hide_watched_items" | "excluded_service_ids" | "disabled_sign_in_methods")[];
+            locked_fields: ("hide_library_items" | "hide_watched_items" | "excluded_service_ids" | "disabled_sign_in_methods" | "plex_route")[];
             /** Configured Sign In Methods */
             configured_sign_in_methods: ("plex" | "jellyfin" | "seerr")[];
             /** Sign In Link Counts */

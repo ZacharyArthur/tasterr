@@ -66,7 +66,13 @@ function Shell({ user }: { user: User }) {
 					<Route path="/account" element={<Account user={user} />} />
 					<Route
 						path="/settings"
-						element={user.is_admin ? <Settings /> : <Navigate to="/" replace />}
+						element={
+							user.is_admin ? (
+								<Settings key={user.id} />
+							) : (
+								<Navigate to="/" replace />
+							)
+						}
 					/>
 					<Route path="/title/:type/:id" element={<Home />} />
 					<Route path="*" element={<Home />} />

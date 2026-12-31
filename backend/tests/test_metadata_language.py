@@ -38,7 +38,9 @@ async def test_continue_watching_changes_language_only_after_five_minute_expiry(
         async def account(self, token: str) -> PlexCloudAccount:
             return PlexCloudAccount(id=1, username="viewer")
 
-        async def discover_servers(self, token: str) -> PlexServerDiscovery:
+        async def discover_servers(
+            self, token: str, *, account: object = None, timeout: object = None
+        ) -> PlexServerDiscovery:
             return PlexServerDiscovery((server,), True)
 
         async def continue_watching(self, server: PlexServer) -> list[PlexPmsItem]:

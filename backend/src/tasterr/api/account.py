@@ -601,6 +601,8 @@ async def unlink_account(
             )
             await invalidate_profile(db, user_id)
         await db.commit()
+        if provider == "plex":
+            request.app.state.plex_routes.clear_user(user_id)
         logger.info("account: unlink %s succeeded", provider)
         if provider in ("plex", "jellyfin"):
             await request.app.state.catalog_cache.invalidate(continue_watching_key(user_id))
@@ -633,6 +635,7 @@ async def delete_account(
         revoke_token = _trakt_access_token(await get_link(db, user_id, "trakt"), settings)
         await db.execute(delete(User).where(User.id == user_id))
         await db.commit()
+        request.app.state.plex_routes.clear_user(user_id)
         logger.info("account: delete succeeded")
         await request.app.state.catalog_cache.invalidate(continue_watching_key(user_id))
     await _revoke_trakt(request, settings, revoke_token)

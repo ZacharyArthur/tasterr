@@ -150,6 +150,48 @@ mutations share a bounded per-user bucket; admin mutations use a separate per-ad
 bucket. Every mutation authenticates and passes same-origin validation before it can
 spend capacity or change state.
 
+## Plex connection selection
+
+Continue Watching and background history resolve the same household preference.
+`TASTERR_PLEX_ROUTE` overrides the optional route ID in the global settings JSON.
+Each discovery starts with fresh plex.tv resources for the caller. Apply the
+server pin or four-server limit first, keeping the first valid row per machine
+in owned-first order. Invalid ownership or ambiguous server metadata cannot
+authorize a probe. An unread server in scope keeps the previous history sync
+point while other servers can still contribute watches.
+Deduplicate validated URLs per server and reserve one
+probe per available category (local, remote-direct, relay) within the limit.
+
+The advertised household choice takes priority outside cooldown, followed by a
+learned route for that link and server. The preference takes its category slot
+and gets a 500 ms head start. Failure or expiry releases the other probes in
+parallel. A pending preference still competes, and the first verified result
+wins with ties broken by category and URI. Without a preference, parallel probes
+resolve in priority order. A failed or beaten explicit route enters a 15-minute
+cooldown. It can run only as a last resort within the probe limit.
+
+Only successful authenticated hub or complete scoped history reads teach a
+route, including empty results. Failed primary reads invalidate the hint without
+replay. Results arriving after the operation deadline cannot change route
+priority, even if the event loop has yet to deliver cancellation. Account
+lookup, cancellation and later metadata failures teach nothing.
+Bounded process memory holds hints and cooldowns per link lifetime and server,
+separate from caller-only observations. Unlink, account deletion, eviction or
+restart discard transient state. A changed choice clears observations and old
+cooldowns across links. Saving Automatic also clears learning. Reads are
+tracked before the first link or preference lookup so a concurrent change
+prevents old requests from restoring cleared state. Unlink and account
+deletion also stop subsequent Plex calls for that user's pending reads.
+Neither a choice change nor a reset flushes the five-minute Continue Watching cache.
+
+Test Plex checks all selected routes concurrently within ten seconds, including
+an eligible explicit choice during cooldown. It ignores learned hints, retains
+verified results on timeout and updates only the caller's identity observations.
+It performs no authenticated media read. Health reflects identity verification
+even when a different route wins a tie. If media discovery times out, both
+account validation and the identity check must have finished within the
+budget to update health. A partial discovery never teaches a route.
+
 ## Learned taste flow
 
 Detail opens and explicit My List/not-interested controls create per-user signals.

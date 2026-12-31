@@ -3,11 +3,11 @@
 import asyncio
 from collections import Counter
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal, cast
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -35,10 +35,12 @@ from tasterr.clients.seerr import MediaServer, SeerrClient
 from tasterr.clients.tmdb import CatalogNotConfigured, TmdbClient
 from tasterr.db.models import LinkedAccount, User
 from tasterr.db.runtime_settings import load_runtime_settings, save_runtime_settings
+from tasterr.plex_routes import PlexRoutes
 from tasterr.runtime_settings import (
     SIGN_IN_METHODS,
     DiscoverySetting,
     LanguageCode,
+    PlexRouteId,
     RailTypeDescriptor,
     RuntimeSettings,
     SignInMethod,
@@ -54,8 +56,22 @@ class SignInLinkCount(BaseModel):
     count: int
 
 
+class PlexRouteStatus(BaseModel):
+    health: Literal["untested", "working", "fallback", "unavailable"]
+    last_success_ms: int | None
+
+
+def _plex_status(request: Request, link: LinkedAccount | None) -> PlexRouteStatus:
+    if link is None:
+        return PlexRouteStatus(health="untested", last_success_ms=None)
+    routes = cast(PlexRoutes, request.app.state.plex_routes)
+    health, timing = routes.status(link.user_id, link.id, link.linked_at)
+    return PlexRouteStatus(health=health, last_success_ms=timing)
+
+
 class SettingsResponse(BaseModel):
     settings: RuntimeSettings
+    plex_status: PlexRouteStatus
     rail_types: list[RailTypeDescriptor]
     locked_fields: list[DiscoverySetting] = []
     configured_sign_in_methods: list[SignInMethod]
@@ -63,7 +79,7 @@ class SettingsResponse(BaseModel):
 
 
 async def settings_response(
-    db: AsyncSession, settings: Settings, runtime: RuntimeSettings
+    db: AsyncSession, settings: Settings, runtime: RuntimeSettings, plex_status: PlexRouteStatus
 ) -> SettingsResponse:
     configured: list[SignInMethod] = [
         method for method in SIGN_IN_METHODS if provider_configured(settings, method)
@@ -83,6 +99,7 @@ async def settings_response(
     )
     return SettingsResponse(
         settings=runtime,
+        plex_status=plex_status,
         rail_types=rail_type_descriptors(),
         locked_fields=settings.locked_discovery_fields,
         configured_sign_in_methods=configured,
@@ -117,10 +134,18 @@ class ConnectionTestRequest(BaseModel):
     target: ConnectionTarget
 
 
+class PlexRouteResult(BaseModel):
+    label: str
+    route_id: PlexRouteId | None
+    latency_ms: int | None
+
+
 class ConnectionTestResponse(BaseModel):
     target: ConnectionTarget
     ok: bool
     detail: str
+    plex_routes: list[PlexRouteResult] = Field(default_factory=list[PlexRouteResult])
+    plex_status: PlexRouteStatus | None = None
 
 
 class SeerrIntegration(BaseModel):
@@ -159,12 +184,14 @@ async def get_integrations(
 
 @router.get("/settings", response_model=SettingsResponse)
 async def get_admin_settings(
+    request: Request,
     runtime: RuntimeSettingsDep,
     _admin: Annotated[AuthedSession, Depends(require_admin)],
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> SettingsResponse:
-    return await settings_response(db, settings, runtime)
+    link = await get_link(db, _admin.user.id, "plex")
+    return await settings_response(db, settings, runtime, _plex_status(request, link))
 
 
 @router.put(
@@ -173,17 +200,23 @@ async def get_admin_settings(
     dependencies=[Depends(require_same_origin), Depends(admin_rate_limit)],
 )
 async def put_admin_settings(
+    request: Request,
     payload: RuntimeSettings,
     _admin: Annotated[AuthedSession, Depends(require_admin)],
     db: Annotated[AsyncSession, Depends(get_db)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> SettingsResponse:
+    supplied = "plex_route" in payload.model_fields_set
+    reset = supplied and payload.plex_route is None
+    if reset and settings.tasterr_plex_route is not None:
+        raise HTTPException(status_code=409, detail="Plex route is controlled by the environment")
     await db.commit()
     await db.execute(text("BEGIN IMMEDIATE"))
     stored = await load_runtime_settings(db)
-    payload = payload.model_copy(
-        update={field: getattr(stored, field) for field in settings.locked_discovery_fields}
-    )
+    preserved = {field: getattr(stored, field) for field in settings.locked_discovery_fields}
+    if not supplied:
+        preserved["plex_route"] = stored.plex_route
+    payload = payload.model_copy(update=preserved)
     effective = settings.resolve_runtime(payload)
     providers = await db.scalars(
         select(LinkedAccount.provider).where(LinkedAccount.user_id == _admin.user.id)
@@ -195,9 +228,12 @@ async def put_admin_settings(
         raise HTTPException(
             status_code=409, detail="Keep at least one of your linked sign-in methods"
         )
-    saved = await save_runtime_settings(db, payload)
+    await save_runtime_settings(db, payload)
     await db.commit()
-    return await settings_response(db, settings, settings.resolve_runtime(saved))
+    if reset or stored.plex_route != payload.plex_route:
+        request.app.state.plex_routes.change_preference(reset=reset)
+    link = await get_link(db, _admin.user.id, "plex")
+    return await settings_response(db, settings, effective, _plex_status(request, link))
 
 
 @router.get("/regions", response_model=RegionsResponse)
@@ -229,6 +265,7 @@ async def get_services(
 @router.post(
     "/connection-test",
     response_model=ConnectionTestResponse,
+    response_model_exclude_unset=True,
     dependencies=[Depends(require_same_origin), Depends(admin_rate_limit)],
 )
 async def test_connection(
@@ -267,18 +304,46 @@ async def test_connection(
         elif payload.target is ConnectionTarget.PLEX:
             if not provider_configured(settings, "plex"):
                 return _failed(payload.target, "Plex is not configured")
+            read = cast(PlexRoutes, request.app.state.plex_routes).begin(_admin.user.id)
             link = await get_link(db, _admin.user.id, "plex")
+            relink = "Link Plex on your Account page to test it"
             if link is None or link.credential_enc is None:
-                return _failed(payload.target, "Link Plex on your Account page to test it")
+                return _failed(payload.target, relink)
             assert settings.tasterr_secret_key is not None
             secret = settings.tasterr_secret_key.get_secret_value()
-            token = decrypt_token(secret, link.credential_enc)
-            plex = build_plex_media(request, settings, secret)
-            async with asyncio.timeout(10):
+            try:
+                token = decrypt_token(secret, link.credential_enc)
+            except InvalidToken:
+                return _failed(payload.target, relink)
+            if not token.strip():
+                return _failed(payload.target, relink)
+            runtime = settings.resolve_runtime(await load_runtime_settings(db))
+            if read.removed:
+                return _failed(payload.target, relink)
+            plex = build_plex_media(request.app.state, settings, secret, link, runtime, read)
+            deadline = asyncio.get_running_loop().time() + 10
+            async with asyncio.timeout_at(deadline):
                 await plex.account(token)
-                discovery = await plex.discover_servers(token)
-            if not discovery.servers:
-                return _failed(payload.target, "Plex.tv works, but no Plex server was reachable")
+            results, timed_out = await plex.test_routes(token, deadline)
+            if read.removed:
+                return _failed(payload.target, relink)
+            ok = any(row.route_id is not None for row in results)
+            detail = "Connection successful"
+            if not ok:
+                detail = (
+                    "Connection failed"
+                    if timed_out
+                    else "Plex.tv works, but no Plex server was reachable"
+                )
+            return ConnectionTestResponse(
+                target=payload.target,
+                ok=ok,
+                detail=detail,
+                plex_routes=[
+                    PlexRouteResult.model_validate(r, from_attributes=True) for r in results
+                ],
+                plex_status=_plex_status(request, link),
+            )
         else:
             jellyfin = build_jellyfin(request, settings)
             if jellyfin is None:
@@ -291,7 +356,7 @@ async def test_connection(
                     "Jellyfin is reachable. Link your Jellyfin account to verify the API key",
                 )
             await jellyfin.user(link.external_id)
-    except (CatalogNotConfigured, UpstreamError, InvalidToken, TimeoutError):
+    except (CatalogNotConfigured, UpstreamError, TimeoutError):
         return _failed(payload.target)
     return ConnectionTestResponse(
         target=payload.target,

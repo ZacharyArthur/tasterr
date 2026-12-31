@@ -1,11 +1,11 @@
 # Releasing
 
 This procedure is for stable releases. The current package version is
-`2.5.0`, its Git tag is `v2.5.0`, and its image is published by the `image` workflow
+`2.6.0`, its Git tag is `v2.6.0`, and its image is published by the `image` workflow
 only after all release changes are squash-merged to protected `main`.
 
-Seasonal anime browsing ships in
-[v2.5.0](releases/v2.5.0.md). Choose each release version during preparation.
+Preferred Plex connections ship in
+[v2.6.0](releases/v2.6.0.md). Choose each release version during preparation.
 Update backend `pyproject.toml` and `uv.lock`, frontend
 `package.json` and `package-lock.json`, the published tag in `compose.example.yaml`,
 the release-boundary notes in `.env.example` and README, this procedure, the supported line
@@ -15,9 +15,9 @@ then rename `docs/releases/unreleased.md` to `docs/releases/vX.Y.Z.md` and
 complete its evidence. Update links to the renamed notes and start a fresh
 unreleased file when the next changes arrive.
 
-Document the catalog and mapping hosts, browser poster requests and fallback
-search. Check the [upgrade and rollback instructions](CONFIGURATION.md#upgrade-and-rollback)
-for both v2.4.0 and older deployments. Preserve the warnings for migrations
+Document Automatic, the optional route override and fallback behavior.
+Check the [upgrade and rollback instructions](CONFIGURATION.md#upgrade-and-rollback)
+for both v2.5.0 and older deployments. Preserve the warnings for migrations
 `0007`–`0010` in the [v2.4.0 notes](releases/v2.4.0.md).
 
 ## 1. Prepare the required devcontainer
@@ -58,7 +58,7 @@ native image/Compose smoke sequentially. Any failure blocks the release.
 npx @devcontainers/cli exec --workspace-folder . just release-check
 ```
 
-Record the date and result in `docs/releases/v2.5.0.md`. This command intentionally
+Record the date and result in `docs/releases/v2.6.0.md`. This command intentionally
 does not imply that audits, security review, or live contracts passed.
 
 The committed evidence file is the pre-tag record. Write it so it remains true after
@@ -231,35 +231,35 @@ pushes.
 After every pre-tag release-record field is final, create and push the annotated tag:
 
 ```console
-npx @devcontainers/cli exec --workspace-folder . git tag -a v2.5.0 -m "v2.5.0"
-npx @devcontainers/cli exec --workspace-folder . git push origin v2.5.0
+npx @devcontainers/cli exec --workspace-folder . git tag -a v2.6.0 -m "v2.6.0"
+npx @devcontainers/cli exec --workspace-folder . git push origin v2.6.0
 ```
 
-Wait for the image workflow. It must publish `2.5.0`, `2.5`, `2`, and `latest`, and
+Wait for the image workflow. It must publish `2.6.0`, `2.6`, `2`, and `latest`, and
 leave the existing `sha-<full-commit>` candidate unchanged. Inspect the stable
 manifest and confirm both platforms:
 
 ```console
-npx @devcontainers/cli exec --workspace-folder . docker buildx imagetools inspect ghcr.io/zacharyarthur/tasterr:2.5.0
+npx @devcontainers/cli exec --workspace-folder . docker buildx imagetools inspect ghcr.io/zacharyarthur/tasterr:2.6.0
 ```
 
 Verify the stable image attestation:
 
 ```console
-gh attestation verify oci://ghcr.io/zacharyarthur/tasterr:2.5.0 -R ZacharyArthur/tasterr
+gh attestation verify oci://ghcr.io/zacharyarthur/tasterr:2.6.0 -R ZacharyArthur/tasterr
 ```
 
 Perform a fresh install in an empty directory with a new external network, disposable
 `.env`, and new Compose project. Set
-`TASTERR_IMAGE=ghcr.io/zacharyarthur/tasterr:2.5.0`, run `docker compose pull` and
+`TASTERR_IMAGE=ghcr.io/zacharyarthur/tasterr:2.6.0`, run `docker compose pull` and
 `docker compose up -d --no-build`, then verify health, SPA serving, non-root uid, and
 named-volume persistence. Delete every disposable resource after verification.
 
 Publish release notes only after the applicable manifest, attestation, and fresh
 install checks pass. Summarize user-visible changes, upgrade steps, and known
-limitations; then pin the `2.5.0` digest as the released artifact without reproducing
-private evidence. Publish v2.5.0 with repository immutability enabled only after
-`2.5.0`, `2.5`, `2`, and `latest`
+limitations; then pin the `2.6.0` digest as the released artifact without reproducing
+private evidence. Publish v2.6.0 with repository immutability enabled only after
+`2.6.0`, `2.6`, `2`, and `latest`
 resolve to the expected release commit, the `sha-<full-commit>` candidate retains its
 recorded pre-tag digest, and the tagged clean-install smoke passes.
 
@@ -284,11 +284,11 @@ set `TASTERR_IMAGE` to the preceding known-good digest and force-recreate the se
 against the existing volume. If a migration is not backward-compatible, stop the
 writer and restore the matching pre-upgrade backup before starting the old digest.
 
-The immediate rollback target for v2.5.0 is the known-good v2.4.0 digest.
-Both images use revision `0010`. Stop the writer and reuse the volume without
-a database downgrade.
+The immediate rollback target for v2.6.0 is the known-good v2.5.0 digest.
+Remove `TASTERR_PLEX_ROUTE`, restart and save **Automatic**. Both images use
+revision `0010`. Stop the writer and reuse the volume without a database downgrade.
 
-For older installations, the next rollback target is v2.3.1, whose database
+The v2.4.0 image also uses `0010`. The next rollback target is v2.3.1, whose database
 revision is `0006`. That image requires Seerr and ignores `PLEX_SERVER_ID`,
 `JELLYFIN_*`, `TASTERR_SIGN_IN_METHODS` and saved sign-in choices: Plex membership
 pinning and sign-in restrictions cease to apply, and Seerr gates sign-in again.

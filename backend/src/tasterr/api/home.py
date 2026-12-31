@@ -8,7 +8,7 @@ only to keep randomized rail order stable across their paginated requests.
 """
 
 import logging
-from typing import Annotated
+from typing import Annotated, cast
 
 from cryptography.fernet import InvalidToken
 from fastapi import APIRouter, Depends, Query, Request
@@ -24,6 +24,7 @@ from tasterr.auth.deps import AuthedSession, get_db, require_session
 from tasterr.auth.login import get_link
 from tasterr.catalog.models import HomeFeed, RailsPage
 from tasterr.catalog.plex import PlexCatalogService
+from tasterr.plex_routes import PlexRead, PlexRoutes
 from tasterr.rails.composer import build_extra_rails, build_home
 from tasterr.rails.registry import RailContext
 from tasterr.recommend.service import TasteService
@@ -34,8 +35,16 @@ logger = logging.getLogger("tasterr.home")
 router = APIRouter()
 
 
+async def _plex_read(
+    request: Request, authed: Annotated[AuthedSession, Depends(require_session)]
+) -> PlexRead:
+    return cast(PlexRoutes, request.app.state.plex_routes).begin(authed.user.id)
+
+
 @router.get("/home")
 async def get_home(
+    # Capture before CatalogDep, which already reads the runtime settings.
+    read: Annotated[PlexRead, Depends(_plex_read)],
     catalog: CatalogDep,
     availability: AvailabilityDep,
     authed: Annotated[AuthedSession, Depends(require_session)],
@@ -48,21 +57,22 @@ async def get_home(
     plex: PlexCatalogService | None = None
     plex_account_token: SecretStr | None = None
     link = await get_link(db, authed.user.id, "plex") if settings.plex_configured else None
-    encrypted = link.credential_enc if link else None
     secret = settings.tasterr_secret_key
     if (
         RailType.CONTINUE_WATCHING not in runtime.disabled_rail_types
-        and encrypted is not None
+        and not read.removed
+        and link is not None
+        and link.credential_enc is not None
         and secret is not None
     ):
         secret_key = secret.get_secret_value()
         try:
-            plex_account_token = SecretStr(decrypt_token(secret_key, encrypted))
+            plex_account_token = SecretStr(decrypt_token(secret_key, link.credential_enc))
         except InvalidToken:
             pass
         else:
             plex = PlexCatalogService(
-                build_plex_media(request, settings, secret_key),
+                build_plex_media(request.app.state, settings, secret_key, link, runtime, read),
                 catalog,
                 request.app.state.catalog_cache,
             )

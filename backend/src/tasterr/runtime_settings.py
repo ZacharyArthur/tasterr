@@ -13,9 +13,14 @@ from pydantic import BaseModel, Field, StrictInt, field_validator
 DEFAULT_REGION = "US"
 LANGUAGE_PATTERN = r"^[a-z]{2}-[A-Z]{2}$"
 LanguageCode = Annotated[str, Field(pattern=LANGUAGE_PATTERN)]
+PlexRouteId = Annotated[str, Field(strict=True, pattern=r"^[0-9a-f]{64}$")]
 MAX_SELECTED_SERVICES = 8
 DiscoverySetting = Literal[
-    "hide_library_items", "hide_watched_items", "excluded_service_ids", "disabled_sign_in_methods"
+    "hide_library_items",
+    "hide_watched_items",
+    "excluded_service_ids",
+    "disabled_sign_in_methods",
+    "plex_route",
 ]
 SignInMethod = Literal["plex", "jellyfin", "seerr"]
 SIGN_IN_METHODS: tuple[SignInMethod, ...] = ("plex", "jellyfin", "seerr")
@@ -97,6 +102,7 @@ class RuntimeSettings(BaseModel):
     excluded_service_ids: list[StrictInt] = Field(default=[], max_length=MAX_SELECTED_SERVICES)
     disabled_rail_types: list[RailType] = []
     disabled_sign_in_methods: list[SignInMethod] = Field(default=[], max_length=3)
+    plex_route: PlexRouteId | None = None
     appearance: Appearance = Field(default_factory=Appearance)
 
     _sign_in_methods = field_validator("disabled_sign_in_methods")(validate_sign_in_methods)

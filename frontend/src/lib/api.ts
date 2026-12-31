@@ -68,6 +68,8 @@ export type IntegrationsResponse =
 	components["schemas"]["IntegrationsResponse"];
 export type ConnectionTestResponse =
 	components["schemas"]["ConnectionTestResponse"];
+export type PlexRouteStatus = components["schemas"]["PlexRouteStatus"];
+export type PlexRouteResult = components["schemas"]["PlexRouteResult"];
 
 export class ApiError extends Error {
 	readonly status: number;

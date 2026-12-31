@@ -33,7 +33,7 @@ function plexPopupFeatures() {
 	return `width=${PLEX_POPUP_WIDTH},height=${PLEX_POPUP_HEIGHT},left=${left},top=${top}`;
 }
 
-async function copyText(value: string): Promise<boolean> {
+export async function copyText(value: string): Promise<boolean> {
 	if (navigator.clipboard !== undefined) {
 		try {
 			await navigator.clipboard.writeText(value);

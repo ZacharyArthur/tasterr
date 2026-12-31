@@ -298,7 +298,10 @@ def test_settings_response_survives_concurrent_member_creation(
         maker = cast(async_sessionmaker[AsyncSession], app.state.sessionmaker)
 
         async def interleaved_response(
-            db: AsyncSession, settings: Settings, runtime: RuntimeSettings
+            db: AsyncSession,
+            settings: Settings,
+            runtime: RuntimeSettings,
+            plex_status: admin.PlexRouteStatus,
         ) -> admin.SettingsResponse:
             original_execute = db.execute
 
@@ -323,7 +326,7 @@ def test_settings_response_survives_concurrent_member_creation(
                 return result
 
             monkeypatch.setattr(db, "execute", execute)
-            return await build_response(db, settings, runtime)
+            return await build_response(db, settings, runtime, plex_status)
 
         monkeypatch.setattr(admin, "settings_response", interleaved_response)
         response = client.request(

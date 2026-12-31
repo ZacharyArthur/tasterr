@@ -133,6 +133,9 @@ def test_architecture_pins_enforced_boundaries_and_degradation() -> None:
         "`just types`",
         "Seerr unconfigured/down",
         "PMS-local account row",
+        "TASTERR_PLEX_ROUTE",
+        "500 ms head start",
+        "15-minute",
         "Continue Watching is live presentation data",
     ):
         assert term in architecture
@@ -184,6 +187,12 @@ def test_plex_operator_docs_cover_privacy_recovery_and_release_order() -> None:
     assert re.search(r"persist raw\s+history", readme)
     for term in (
         "TASTERR_PLEX_MAX_CONNECTION_PROBES",
+        "TASTERR_PLEX_ROUTE",
+        "64 lowercase hexadecimal characters",
+        "Settings > Connections",
+        "Copy ID",
+        "last successful identity check",
+        "15 minutes",
         "Upgrade Matching",
         "Refresh All Metadata",
         "Manage Library Access",
@@ -197,12 +206,21 @@ def test_plex_operator_docs_cover_privacy_recovery_and_release_order() -> None:
         "verify=False",
         "Never follow redirects",
         "machineIdentifier",
+        "TASTERR_PLEX_ROUTE",
+        "HMAC-SHA256",
         "X-Plex-Token",
         "per server",
     ):
         assert term in security
     assert "Per-server Plex history watermarks" in decisions
     assert "Fuzzy title/year fallback" in decisions
+
+
+def test_plex_route_override_is_optional_in_deployment_examples() -> None:
+    assert "#TASTERR_PLEX_ROUTE=" in _read(ROOT / ".env.example").splitlines()
+    example = _read(ROOT / "compose.example.yaml")
+    assert "# TASTERR_PLEX_ROUTE: ${TASTERR_PLEX_ROUTE}" in example
+    assert not re.search(r"(?m)^\s*TASTERR_PLEX_ROUTE:", example)
 
 
 def test_published_compose_documents_every_setting_and_compose_variable() -> None:

@@ -664,14 +664,18 @@ def test_home_passes_configured_plex_connection_probe_limit(
             *,
             max_connection_probes: int,
             server_id: str | None,
+            routing: object,
         ) -> None:
+            assert routing is not None
             assert server_id == pin
             captured.append(max_connection_probes)
 
         async def account(self, _account_token: str) -> PlexCloudAccount:
             return PlexCloudAccount(id=1, username="member")
 
-        async def discover_servers(self, _account_token: str) -> PlexServerDiscovery:
+        async def discover_servers(
+            self, _account_token: str, *, account: object = None, timeout: object = None
+        ) -> PlexServerDiscovery:
             return PlexServerDiscovery((), complete=True)
 
     monkeypatch.setattr("tasterr.api.taste.PlexMediaClient", RecordingPlexClient)

@@ -504,6 +504,83 @@ test("auth refresh clears user A data before publishing user B", async () => {
 	expect(await screen.findByText("For Viewer B")).toBeTruthy();
 });
 
+test("switching administrators clears Plex routes, drafts and late tests", async () => {
+	const admin = { ...USER, is_admin: true };
+	const adminB = { ...USER_B, is_admin: true };
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	queryClient.setQueryData(["auth", "me"], admin);
+	const plexTest = {
+		target: "plex",
+		ok: true,
+		detail: "Connection successful",
+		plex_status: { health: "working", last_success_ms: 21 },
+		plex_routes: [
+			{
+				label: "Server 1, Local 1",
+				route_id: "a".repeat(64),
+				latency_ms: 21,
+			},
+		],
+	};
+	const lateTest = deferred<Response>();
+	let tests = 0;
+	vi.stubGlobal(
+		"fetch",
+		vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url === "/api/v1/connection-test") {
+				tests += 1;
+				return tests === 1 ? jsonResponse(plexTest) : lateTest.promise;
+			}
+			if (url === "/api/v1/settings")
+				return jsonResponse({
+					settings: {
+						region: "US",
+						language: "en-US",
+						service_ids: [],
+						disabled_rail_types: [],
+						plex_route: null,
+					},
+					rail_types: [],
+					configured_sign_in_methods: ["plex"],
+					sign_in_link_counts: [],
+					plex_status: { health: "untested", last_success_ms: null },
+				});
+			if (url === "/api/v1/regions") return jsonResponse({ regions: [] });
+			if (url === "/api/v1/languages") return jsonResponse({ languages: [] });
+			if (url.startsWith("/api/v1/services"))
+				return jsonResponse({ region: "US", services: [] });
+			if (url === "/api/v1/config") return jsonResponse(CONFIG);
+			return jsonResponse({});
+		}),
+	);
+	renderApp("/settings", queryClient);
+	const runTest = await screen.findByRole("button", { name: "Test Plex" });
+	fireEvent.click(runTest);
+	fireEvent.click(
+		await screen.findByRole("radio", { name: "Server 1, Local 1: 21 ms" }),
+	);
+	expect(screen.getByText("Health: Working")).toBeTruthy();
+
+	await setConfirmedSession(queryClient, adminB);
+	expect(await screen.findByRole("button", { name: "Viewer B" })).toBeTruthy();
+	expect(await screen.findByText("Health: Untested")).toBeTruthy();
+	expect(screen.queryByText(/Server 1, Local 1/)).toBeNull();
+	expect(screen.queryByText(/^Save settings to use the selected/)).toBeNull();
+
+	fireEvent.click(screen.getByRole("button", { name: "Test Plex" }));
+	await waitFor(() => expect(tests).toBe(2));
+	await setConfirmedSession(queryClient, admin);
+	expect(await screen.findByRole("button", { name: "Viewer" })).toBeTruthy();
+	expect(await screen.findByText("Health: Untested")).toBeTruthy();
+	lateTest.resolve(jsonResponse(plexTest));
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	expect(screen.getByText("Health: Untested")).toBeTruthy();
+	expect(screen.queryByText(/Server 1, Local 1/)).toBeNull();
+});
+
 test("a late logout response cannot replace a newer confirmed user", async () => {
 	const queryClient = new QueryClient({
 		defaultOptions: { queries: { retry: false } },

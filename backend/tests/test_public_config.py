@@ -62,6 +62,7 @@ CLIENT_SAFE_FIELDS = {
 def _sentineled_settings() -> Settings:
     values: dict[str, object] = {
         "plex_server_id": f"{SENTINEL}-plex-server-id",
+        "tasterr_plex_route": "a" * 64,
         "tasterr_hide_library_items": True,
         "tasterr_hide_watched_items": True,
         "tasterr_excluded_service_ids": [8],
@@ -87,6 +88,7 @@ def test_serialized_output_contains_no_secret_values() -> None:
     runtime = RuntimeSettings(
         region="GB",
         language="es-ES",
+        plex_route="b" * 64,
         service_ids=[8],
         hide_library_items=True,
         excluded_service_ids=[9],
@@ -95,6 +97,7 @@ def test_serialized_output_contains_no_secret_values() -> None:
     dumped = PublicConfig.from_settings(_sentineled_settings(), runtime).model_dump_json()
 
     assert SENTINEL not in dumped
+    assert "a" * 64 not in dumped and "b" * 64 not in dumped
     assert '"theme":"light"' in dumped
     assert '"accent":"azure"' in dumped
     assert '"metadata_language":"es-ES"' in dumped
@@ -122,6 +125,9 @@ def test_discovery_override_fields_are_not_public() -> None:
             "tasterr_excluded_service_ids",
             "disabled_sign_in_methods",
             "tasterr_sign_in_methods",
+            "tasterr_plex_route",
+            "plex_route",
+            "plex_status",
         }
     )
 

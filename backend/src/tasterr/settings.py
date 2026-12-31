@@ -16,6 +16,7 @@ from tasterr.runtime_settings import (
     Appearance,
     DiscoverySetting,
     LanguageCode,
+    PlexRouteId,
     RuntimeSettings,
     SignInMethod,
     validate_service_ids,
@@ -50,6 +51,7 @@ class Settings(BaseSettings):
     tasterr_port: int = 8000
     tasterr_forwarded_allow_ips: str = "127.0.0.1"
     tasterr_plex_max_connection_probes: int = Field(default=6, ge=3, le=12)
+    tasterr_plex_route: PlexRouteId | None = None
     tasterr_watch_history_days: int = Field(default=365, ge=1, le=3650)
     tasterr_hide_library_items: bool | None = None
     tasterr_hide_watched_items: bool | None = None
@@ -59,6 +61,11 @@ class Settings(BaseSettings):
     tasterr_sign_in_methods: Annotated[list[SignInMethod] | None, NoDecode] = Field(
         default=None, min_length=1, max_length=3, validate_default=False
     )
+
+    @field_validator("tasterr_plex_route", mode="before")
+    @classmethod
+    def _blank_route_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("tasterr_sign_in_methods", mode="before")
     @classmethod
@@ -99,6 +106,8 @@ class Settings(BaseSettings):
             fields.append("excluded_service_ids")
         if self.tasterr_sign_in_methods is not None:
             fields.append("disabled_sign_in_methods")
+        if self.tasterr_plex_route is not None:
+            fields.append("plex_route")
         return fields
 
     def resolve_runtime(self, runtime: RuntimeSettings) -> RuntimeSettings:

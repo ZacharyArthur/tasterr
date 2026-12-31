@@ -9,6 +9,8 @@ from typing import cast
 from weakref import WeakValueDictionary
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from sqlalchemy.ext.asyncio import async_sessionmaker
 from starlette.datastructures import MutableHeaders
@@ -41,6 +43,7 @@ from tasterr.clients.tenrai import TenraiClient
 from tasterr.clients.tmdb import CatalogNotConfigured
 from tasterr.db.engine import create_engine
 from tasterr.db.migrate import upgrade_to_head
+from tasterr.plex_routes import PlexRoutes
 from tasterr.settings import Settings, get_settings
 
 CONTENT_SECURITY_POLICY = (
@@ -120,6 +123,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.dependency_overrides[get_settings] = lambda: app_settings
 
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError) -> Response:
+        # FastAPI normally echoes invalid input, which could be a pasted private URL.
+        if any("plex_route" in error["loc"] for error in exc.errors()):
+            return JSONResponse({"detail": "Invalid Plex route ID"}, status_code=422)
+        return await request_validation_exception_handler(request, exc)
+
     app.include_router(meta_router, prefix="/api/v1")
     app.include_router(auth_router, prefix="/api/v1")
     app.include_router(account_router, prefix="/api/v1")
@@ -142,6 +152,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.mutation_bucket = TokenBucket(capacity=60, refill_per_second=60 / 60)
     app.state.admin_bucket = TokenBucket(capacity=30, refill_per_second=30 / 60)
     app.state.catalog_cache = Cache(maxsize=4096)
+    app.state.plex_routes = PlexRoutes()
     # A separate bounded cache for short-TTL Seerr availability reads, so they
     # never evict the longer-lived TMDB entries (and vice versa).
     app.state.seerr_cache = Cache()

@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { PlexRoutes } from "../components/PlexRoutes";
 import {
 	MAX_SERVICES,
 	RegionServicePicker,
@@ -34,6 +35,18 @@ const ACCENTS: { id: Appearance["accent"]; label: string }[] = [
 	{ id: "amber", label: "Amber" },
 ];
 
+function toDraft(settings: RuntimeSettings): RuntimeSettings {
+	return {
+		...settings,
+		// Omitted from saves until the admin deliberately picks or resets a route.
+		plex_route: undefined,
+		appearance: settings.appearance ?? DEFAULT_APPEARANCE,
+		hide_library_items: settings.hide_library_items ?? false,
+		hide_watched_items: settings.hide_watched_items ?? true,
+		excluded_service_ids: settings.excluded_service_ids ?? [],
+	};
+}
+
 export function Settings() {
 	const settings = useSettings();
 	const regions = useRegions();
@@ -48,17 +61,11 @@ export function Settings() {
 	const [saved, setSaved] = useState(false);
 	const services = useServices(draft?.region ?? "", draft !== null);
 
+	// Only the preferences reset the draft, so a Plex status refresh keeps edits.
+	const savedSettings = settings.data?.settings;
 	useEffect(() => {
-		if (settings.data) {
-			setDraft({
-				...settings.data.settings,
-				appearance: settings.data.settings.appearance ?? DEFAULT_APPEARANCE,
-				hide_library_items: settings.data.settings.hide_library_items ?? false,
-				hide_watched_items: settings.data.settings.hide_watched_items ?? true,
-				excluded_service_ids: settings.data.settings.excluded_service_ids ?? [],
-			});
-		}
-	}, [settings.data]);
+		if (savedSettings) setDraft(toDraft(savedSettings));
+	}, [savedSettings]);
 
 	if (settings.isPending || regions.isPending) {
 		return (
@@ -96,6 +103,8 @@ export function Settings() {
 	const watchedLocked = lockedFields.includes("hide_watched_items");
 	const servicesLocked = lockedFields.includes("excluded_service_ids");
 	const signInLocked = lockedFields.includes("disabled_sign_in_methods");
+	const routeLocked = lockedFields.includes("plex_route");
+	const plexRoute = routeLocked ? undefined : draft.plex_route;
 	const configuredMethods = settings.data.configured_sign_in_methods;
 	const disabledMethods = draft.disabled_sign_in_methods ?? [];
 	const offeredMethods = configuredMethods.filter(
@@ -131,7 +140,15 @@ export function Settings() {
 	const submit = (event: FormEvent) => {
 		event.preventDefault();
 		setSaved(false);
-		save.mutate(draft, { onSuccess: () => setSaved(true) });
+		save.mutate(
+			{ ...draft, plex_route: plexRoute },
+			{
+				onSuccess: (response) => {
+					setDraft(toDraft(response.settings));
+					setSaved(true);
+				},
+			},
+		);
 	};
 	const setAppearance = (next: Partial<Appearance>) =>
 		setDraft({ ...draft, appearance: { ...appearance, ...next } });
@@ -485,6 +502,15 @@ export function Settings() {
 							Connection test could not run.
 						</p>
 					)}
+					<PlexRoutes
+						savedRoute={settings.data.settings.plex_route}
+						draftRoute={plexRoute}
+						status={settings.data.plex_status}
+						results={probe.data?.plex_routes ?? []}
+						locked={routeLocked}
+						disabled={pending}
+						onChange={(plex_route) => setDraft({ ...draft, plex_route })}
+					/>
 					{integration?.seerr && (
 						<div className="mt-5 space-y-2">
 							<h3 className="font-semibold">Seerr integration</h3>
