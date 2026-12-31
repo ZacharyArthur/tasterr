@@ -4,8 +4,8 @@
 
 | Version | Supported |
 |---|---|
-| 2.5.x | Yes, starting with publication of v2.5.0 |
-| 2.4.x | Until v2.5.0 is published |
+| 2.6.x | Yes, starting with publication of v2.6.0 |
+| 2.5.x | Until v2.6.0 is published |
 | Pre-release and older builds | No |
 
 Security fixes apply to the current stable line. Upgrade to its newest patch

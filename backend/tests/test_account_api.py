@@ -637,6 +637,12 @@ async def test_unlink_and_delete_cancel_syncs_and_block_home_scheduling(
             *harness.app.state.plex_history_tasks.values(),
             *harness.app.state.jellyfin_history_tasks.values(),
         )
+        async with harness.app.state.sessionmaker() as db:
+            link = await get_link(db, 1, "plex")
+            assert link is not None
+            routes = harness.app.state.plex_routes
+            binding = routes.bind(1, link.id, link.linked_at, SECRET, None)
+            binding.observation().record(None, [("a" * 64, 15)])
         if provider == "jellyfin":
             async with harness.app.state.sessionmaker() as db:
                 db.add(
@@ -680,3 +686,7 @@ async def test_unlink_and_delete_cancel_syncs_and_block_home_scheduling(
         assert result.status_code == 204
         assert cancelled.is_set() and task.cancelled()
         assert harness.app.state.plex_history_tasks == {}
+        removed = deleting or provider == "plex"
+        assert binding.active is not removed
+        expected = ("untested", None) if removed else ("working", 15)
+        assert routes.status(*binding.link) == expected

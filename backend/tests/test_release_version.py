@@ -6,7 +6,7 @@ from pathlib import Path
 from pydantic import BaseModel
 
 ROOT = Path(__file__).resolve().parents[2]
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 
 
 class PackageManifest(BaseModel):

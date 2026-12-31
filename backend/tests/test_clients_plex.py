@@ -204,6 +204,65 @@ async def test_media_account_rejects_coercive_ids(account_id: object) -> None:
         await _media_client(handler).account("account-token")
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("owned", None), ("owned", 1), ("clientIdentifier", None), ("clientIdentifier", 1)],
+)
+async def test_sign_in_rejects_invalid_resource_metadata(field: str, value: object) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=[_resource("machine") | {field: value}])
+
+    with pytest.raises(UpstreamRejected):
+        await _client(handler).resources("account-token")
+
+
+@pytest.mark.parametrize("roles", ["player,server", "player, server", " server , controller "])
+async def test_only_explicit_server_roles_supply_routes(roles: str) -> None:
+    bad = _resource("machine", "https://bad.plex.direct:32400", owned=True)
+    good = _resource("machine", "https://good.plex.direct:32400")
+    resources = [
+        None,
+        {},
+        {"clientIdentifier": "device"},
+        bad | {"clientIdentifier": None, "provides": "player, controller"},
+        bad | {"provides": "  "},
+        good | {"provides": roles},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "plex.tv":
+            return httpx.Response(200, json=resources)
+        assert request.url.host == "good.plex.direct"
+        assert "x-plex-token" not in request.headers
+        return _identity("machine")
+
+    discovery = await _media_client(handler).discover_servers("account-token")
+    assert discovery.complete
+    assert [server.machine_identifier for server in discovery.servers] == ["machine"]
+
+
+@pytest.mark.parametrize("identifier", [{}, {"clientIdentifier": 1}, {"clientIdentifier": ""}])
+async def test_unidentified_server_only_blocks_unpinned_history(
+    identifier: dict[str, object],
+) -> None:
+    bad = _resource("other", "https://bad.plex.direct:32400")
+    del bad["clientIdentifier"]
+    resources = [bad | identifier, _resource("good", "https://good.plex.direct:32400")]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "plex.tv":
+            return httpx.Response(200, json=resources)
+        assert request.url.host == "good.plex.direct"
+        return _identity("good")
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+        for pin in (None, "good"):
+            client = PlexMediaClient(http, CLIENT_ID, server_id=pin)
+            discovery = await client.discover_servers("account-token")
+            assert discovery.complete == (pin is not None)
+            assert [server.machine_identifier for server in discovery.servers] == ["good"]
+
+
 async def test_servers_order_owned_then_machine_and_connections_local_direct_relay() -> None:
     attempts: list[str] = []
     resources = [

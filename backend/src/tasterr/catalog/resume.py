@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 from tasterr.cache import Cache, CacheOpts
@@ -13,6 +14,7 @@ CONTINUE_CACHE_OPTS = CacheOpts(ttl=300, stale=0)
 CONTINUE_RESOLUTION_MAX = 20
 CONTINUE_WATCHING_DEADLINE_SECONDS = 10.0
 TMDB_RESOLUTION_DEADLINE_SECONDS = 10.0
+source_timeout = ContextVar[asyncio.Timeout | None]("source_timeout", default=None)
 
 
 def continue_watching_key(user_id: int) -> str:
@@ -91,7 +93,9 @@ async def continue_watching(
         source: Callable[[], Awaitable[list[ResumeCandidate]]],
     ) -> list[ResumeCandidate]:
         try:
-            async with asyncio.timeout(deadline):
+            async with asyncio.timeout(deadline) as timeout:
+                # Each source has its own task and can distinguish expiry from caller cancellation.
+                source_timeout.set(timeout)
                 return await source()
         except (TimeoutError, UpstreamError):
             return []

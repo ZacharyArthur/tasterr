@@ -88,7 +88,9 @@ class FakePlex:
     async def servers(self, _token: str) -> list[PlexServer]:
         return self.server_list
 
-    async def discover_servers(self, _token: str) -> PlexServerDiscovery:
+    async def discover_servers(
+        self, _token: str, *, account: object = None, timeout: object = None
+    ) -> PlexServerDiscovery:
         return PlexServerDiscovery(tuple(self.server_list), self.discovery_complete)
 
     async def resolve_account_id(self, server: PlexServer, _account: PlexCloudAccount) -> int:
@@ -252,7 +254,9 @@ class _FailingAccountPlex(FakePlex):
         await self.discovery_started.wait()
         raise UpstreamUnavailable("account unavailable")
 
-    async def discover_servers(self, _token: str) -> PlexServerDiscovery:
+    async def discover_servers(
+        self, _token: str, *, account: object = None, timeout: object = None
+    ) -> PlexServerDiscovery:
         self.discovery_started.set()
         try:
             await asyncio.Event().wait()

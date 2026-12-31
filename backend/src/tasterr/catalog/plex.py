@@ -13,6 +13,7 @@ from tasterr.catalog.resume import (
     ResumeCandidate,
     continue_watching,
     merge,
+    source_timeout,
 )
 from tasterr.catalog.service import CatalogService
 from tasterr.clients.errors import UpstreamError, UpstreamUnavailable
@@ -23,6 +24,7 @@ from tasterr.clients.plex import (
     PlexServer,
     PlexServerDiscovery,
 )
+from tasterr.clients.plex_probes import deadline_expired
 
 HISTORY_DEADLINE_SECONDS = 30.0
 METADATA_MAX = 500
@@ -62,8 +64,8 @@ class PlexCatalogService:
     ) -> PlexHistoryResult:
         deadline = asyncio.get_running_loop().time() + HISTORY_DEADLINE_SECONDS
         try:
-            async with asyncio.timeout_at(deadline):
-                account, discovery = await self._account_and_discovery(account_token)
+            async with asyncio.timeout_at(deadline) as timeout:
+                account, discovery = await self._account_and_discovery(account_token, timeout)
         except TimeoutError:
             raise UpstreamUnavailable("Plex history deadline exceeded") from None
         servers = list(discovery.servers)
@@ -164,7 +166,7 @@ class PlexCatalogService:
         return candidates, complete and len(done) == len(servers)
 
     async def resume_candidates(self, account_token: str) -> list[ResumeCandidate]:
-        _account, discovery = await self._account_and_discovery(account_token)
+        _account, discovery = await self._account_and_discovery(account_token, source_timeout.get())
         servers = list(discovery.servers)
         if not servers:
             return []
@@ -255,10 +257,23 @@ class PlexCatalogService:
         return candidates
 
     async def _account_and_discovery(
-        self, account_token: str
+        self, account_token: str, timeout: asyncio.Timeout | None
     ) -> tuple[PlexCloudAccount, PlexServerDiscovery]:
-        account = asyncio.create_task(self._plex.account(account_token))
-        discovery = asyncio.create_task(self._plex.discover_servers(account_token))
+        deadline = timeout.when() if timeout else None
+
+        async def validate_account() -> PlexCloudAccount:
+            if deadline_expired(deadline):
+                raise TimeoutError
+            result = await self._plex.account(account_token)
+            # Discovery uses this task's success to authorize partial observations.
+            if deadline_expired(deadline):
+                raise TimeoutError
+            return result
+
+        account = asyncio.create_task(validate_account())
+        discovery = asyncio.create_task(
+            self._plex.discover_servers(account_token, account=account, timeout=timeout)
+        )
         try:
             return await asyncio.gather(account, discovery)
         finally:

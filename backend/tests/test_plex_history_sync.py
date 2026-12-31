@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Coroutine
+from collections.abc import AsyncIterator, Coroutine
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Never, cast
@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from starlette.requests import Request
 from starlette.types import Scope
 from tests.factories import plex_link, user_with_links
+from tests.test_plex_routes import TOKEN, A, Plex
 
 import tasterr.api.taste as taste_api
 from tasterr.api.taste import cancel_plex_history, schedule_plex_history
@@ -22,6 +23,7 @@ from tasterr.clients.plex import PlexMediaClient
 from tasterr.db.engine import create_engine
 from tasterr.db.migrate import upgrade_to_head
 from tasterr.db.models import User
+from tasterr.plex_routes import PlexRoutes, PlexRouting
 from tasterr.recommend import store
 from tasterr.recommend.signals import MediaType, SignalKind
 from tasterr.settings import Settings
@@ -165,6 +167,43 @@ async def test_absent_pinned_server_does_not_advance_watermark(tmp_path: Path) -
             assert link.sync_attempted_at is not None
             assert link.sync_synced_at is None
     finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        {"owned": None},
+        {"provides": None},
+        {"provides": ""},
+        {"provides": "  "},
+        {"provides": " , "},
+        {"clientIdentifier": None},
+        {"clientIdentifier": "  "},
+        {"clientIdentifier": None, "provides": "server, "},
+        {"clientIdentifier": "", "provides": ""},
+    ],
+)
+async def test_unread_server_metadata_preserves_history_watermark(
+    tmp_path: Path, metadata: dict[str, object]
+) -> None:
+    previous = datetime(2026, 7, 1, 12)
+    engine, maker, user_id = await _database(tmp_path, synced_at=previous)
+    plex = Plex(A)
+    plex.resources.append(plex.resources[0] | {"clientIdentifier": "other"} | metadata)
+    try:
+        history = PlexCatalogService(plex.client(), None, Cache())
+        await taste_api.import_plex_history(
+            maker, history, SECRET, encrypt_token(SECRET, TOKEN), user_id, timedelta(days=365)
+        )
+        assert ("local-a", "/status/sessions/history/all") in plex.calls
+        assert plex.probes() == ["local-a"]
+        async with maker() as db:
+            link = await plex_link(db, user_id)
+            assert link.sync_attempted_at is not None
+            assert link.sync_synced_at == previous
+    finally:
+        await plex.http.aclose()
         await engine.dispose()
 
 
@@ -321,10 +360,25 @@ def _request() -> Request:
     return Request(scope)
 
 
-async def test_scheduler_is_single_flight_and_waits_for_seerr_seed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+@pytest.fixture
+async def history_request(tmp_path: Path) -> AsyncIterator[Request]:
+    engine, maker, user_id = await _database(tmp_path)
     request = _request()
+    request.app.state.sessionmaker = maker
+    request.app.state.plex_routes = PlexRoutes()
+    try:
+        async with maker() as db:
+            (await plex_link(db, user_id)).credential_enc = "ciphertext"
+            await db.commit()
+        yield request
+    finally:
+        await engine.dispose()
+
+
+async def test_scheduler_is_single_flight_and_waits_for_seerr_seed(
+    monkeypatch: pytest.MonkeyPatch, history_request: Request
+) -> None:
+    request = history_request
     request.app.state.seeding.add(1)
     called = asyncio.Event()
 
@@ -354,8 +408,9 @@ async def test_scheduler_is_single_flight_and_waits_for_seerr_seed(
 async def test_scheduler_passes_configured_plex_connection_probe_limit(
     monkeypatch: pytest.MonkeyPatch,
     pin: str | None,
+    history_request: Request,
 ) -> None:
-    request = _request()
+    request = history_request
     captured: list[int] = []
 
     class RecordingPlexClient:
@@ -366,8 +421,10 @@ async def test_scheduler_passes_configured_plex_connection_probe_limit(
             *,
             max_connection_probes: int,
             server_id: str | None,
+            routing: PlexRouting,
         ) -> None:
             assert server_id == pin
+            assert routing.preferred == "a" * 64
             captured.append(max_connection_probes)
 
     async def fake_import(*_args: object) -> None:
@@ -381,6 +438,7 @@ async def test_scheduler_passes_configured_plex_connection_probe_limit(
             "seerr_api_key": "key",
             "tasterr_secret_key": SECRET,
             "tasterr_plex_max_connection_probes": 8,
+            "tasterr_plex_route": "a" * 64,
             "plex_server_id": pin,
         }
     )

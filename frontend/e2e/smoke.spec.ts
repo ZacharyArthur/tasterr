@@ -43,6 +43,70 @@ async function watchTraffic(page: Page) {
 	return { unexpectedOrigins, posterReferers, mediaRequests };
 }
 
+test("keyboard users can choose a verified Plex route and reset it", async ({
+	page,
+}) => {
+	const local = "a".repeat(64);
+	const remote = "b".repeat(64);
+	const saved: (string | null)[] = [];
+	await page.route("**/api/v1/auth/me", (route) =>
+		route.fulfill({ json: { id: 1, display_name: "Admin", is_admin: true } }),
+	);
+	await page.route("**/api/v1/regions", (route) =>
+		route.fulfill({
+			json: { regions: [{ code: "US", name: "United States" }] },
+		}),
+	);
+	await page.route("**/api/v1/settings", (route) => {
+		const request = route.request();
+		if (request.method() === "PUT")
+			saved.push(request.postDataJSON().plex_route);
+		return route.fulfill({
+			json: {
+				configured_sign_in_methods: ["plex"],
+				sign_in_link_counts: [],
+				rail_types: [],
+				plex_status: { health: "untested", last_success_ms: null },
+				settings: {
+					region: "US",
+					language: "en-US",
+					service_ids: [],
+					disabled_rail_types: [],
+					plex_route: saved.length ? saved.at(-1) : local,
+				},
+			},
+		});
+	});
+	await page.route("**/api/v1/connection-test", (route) =>
+		route.fulfill({
+			json: {
+				target: "plex",
+				ok: true,
+				detail: "Connection successful",
+				plex_routes: [
+					{ label: "Server 1, Local 1", route_id: local, latency_ms: 20 },
+					{ label: "Server 1, Remote 1", route_id: remote, latency_ms: 35 },
+				],
+			},
+		}),
+	);
+	await page.goto("/settings");
+	await page.getByRole("button", { name: "Test Plex" }).press("Enter");
+	await page.getByRole("radio", { name: /Local 1/ }).press("ArrowDown");
+	await expect(page.getByRole("radio", { name: /Remote 1/ })).toBeChecked();
+	expect(saved).toEqual([]);
+	const save = page.getByRole("button", { name: "Save settings" });
+	await save.press("Enter");
+	await expect(page.getByText("Settings saved.")).toBeVisible();
+	expect(saved).toEqual([remote]);
+	await page
+		.getByRole("checkbox", { name: /Reset to Automatic/ })
+		.press("Space");
+	await save.press("Enter");
+	await expect(page.getByText("Source: Automatic")).toBeVisible();
+	expect(saved).toEqual([remote, null]);
+});
+
 test("Trakt device link imports watched titles and excludes them from Trending", async ({
 	page,
 }) => {

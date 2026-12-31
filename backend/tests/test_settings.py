@@ -66,6 +66,7 @@ ENV_VARS = (
     "TASTERR_PORT",
     "TASTERR_FORWARDED_ALLOW_IPS",
     "TASTERR_PLEX_MAX_CONNECTION_PROBES",
+    "TASTERR_PLEX_ROUTE",
     "TASTERR_WATCH_HISTORY_DAYS",
     "TASTERR_HIDE_LIBRARY_ITEMS",
     "TASTERR_HIDE_WATCHED_ITEMS",
@@ -78,6 +79,30 @@ ENV_VARS = (
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in ENV_VARS:
         monkeypatch.delenv(var, raising=False)
+
+
+def test_plex_route_override(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert RuntimeSettings.model_validate({"region": "GB"}).plex_route is None
+    stored = RuntimeSettings(plex_route="b" * 64)
+    monkeypatch.setenv("TASTERR_PLEX_ROUTE", "a" * 64)
+    settings = Settings()
+    assert settings.locked_discovery_fields == ["plex_route"]
+    assert settings.resolve_runtime(stored).plex_route == "a" * 64
+    for blank in ("", "  "):
+        monkeypatch.setenv("TASTERR_PLEX_ROUTE", blank)
+        assert Settings().locked_discovery_fields == []
+        assert Settings().resolve_runtime(stored).plex_route == "b" * 64
+    monkeypatch.delenv("TASTERR_PLEX_ROUTE")
+    assert Settings().resolve_runtime(stored).plex_route == "b" * 64
+
+
+@pytest.mark.parametrize("value", ["a" * 63, "A" * 64, "g" * 64, "b" * 64 + " ", "http://plex"])
+def test_invalid_plex_route(clean_env: None, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    monkeypatch.setenv("TASTERR_PLEX_ROUTE", value)
+    with pytest.raises(ValidationError):
+        Settings()
+    with pytest.raises(ValidationError):
+        RuntimeSettings(plex_route=value)
 
 
 def test_settings_populate_from_env(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:

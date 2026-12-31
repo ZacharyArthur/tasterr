@@ -109,11 +109,23 @@ relevant checklists below (enforced via `openspec/config.yaml` rules).
 
 - [ ] With `PLEX_SERVER_ID`, select only that resource before probing for media
       reads; admission and owner checks never probe PMS. Otherwise select at most
-      four Plex Media Server resources, owned-first then by advertised machine id.
+      four distinct Plex Media Servers, owned-first then by advertised machine id.
+      Keep each machine's first valid row intact, including its resource token.
       Attempt at most the configured 3–12 connections per resource
       (default six). Reserve one available candidate per local HTTPS, remote-direct,
-      and relay category before filling remaining slots, then preserve category and
-      stable URI priority for deterministic winner selection.
+      and relay category before filling remaining slots. Preferences and cooldowns
+      must stay within these bounds.
+- [ ] Treat `TASTERR_PLEX_ROUTE` and saved route IDs as opaque preferences that
+      grant no access. Match the installation's HMAC-SHA256 over the advertised
+      machine identifier and canonical URL only against fresh, validated routes
+      for the caller. Use `TASTERR_SECRET_KEY` with separate domains for route
+      and in-memory server IDs. Keep advertised addresses and machine identifiers
+      local to the call. Repeat TLS and identity checks even on a match.
+- [ ] Require admin access for route IDs and diagnostics, plus same-origin checks
+      and admin rate limits for tests and saves. Test only the caller's Plex link.
+      Return ordinal labels, fixed failures and verified IDs and timings only.
+      Omit rejected route input from validation errors. Keep IDs and diagnostics
+      out of `PublicConfig`, member responses, logs and Web Storage.
 - [ ] Accept only `https://<host>.plex.direct:<explicit-port>` with port 1–65535,
       empty or `/` path, and no username, password, query, or fragment. Reject plain
       HTTP, missing/invalid ports, other hosts/schemes, and embedded credentials.

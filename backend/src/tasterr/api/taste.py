@@ -16,6 +16,7 @@ from typing import cast
 from cryptography.fernet import InvalidToken
 from fastapi import Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.datastructures import State
 
 from tasterr.auth.crypto import (
     decrypt_token,
@@ -35,8 +36,9 @@ from tasterr.clients.seerr import SeerrClient
 from tasterr.clients.tmdb import TmdbClient
 from tasterr.clients.trakt import HistoryType, TraktClient
 from tasterr.db.io import finish_io
-from tasterr.db.models import utcnow
+from tasterr.db.models import LinkedAccount, utcnow
 from tasterr.db.runtime_settings import load_runtime_settings
+from tasterr.plex_routes import PlexRead, PlexRoutes
 from tasterr.recommend import store
 from tasterr.recommend.jellyfin_history import read_history
 from tasterr.recommend.seed import HISTORY_THROTTLE, reserve_seed, seed_in_background
@@ -144,12 +146,23 @@ def build_seerr(request: Request, settings: Settings) -> SeerrClient | None:
     )
 
 
-def build_plex_media(request: Request, settings: Settings, secret_key: str) -> PlexMediaClient:
+def build_plex_media(
+    state: State,
+    settings: Settings,
+    secret_key: str,
+    link: LinkedAccount,
+    runtime: RuntimeSettings,
+    read: PlexRead,
+) -> PlexMediaClient:
+    routes = cast(PlexRoutes, state.plex_routes)
     return PlexMediaClient(
-        request.app.state.http,
+        state.http,
         plex_client_identifier(secret_key),
         max_connection_probes=settings.tasterr_plex_max_connection_probes,
         server_id=settings.plex_server_id,
+        routing=routes.bind(
+            link.user_id, link.id, link.linked_at, secret_key, runtime.plex_route, read=read
+        ),
     )
 
 
@@ -436,11 +449,17 @@ def schedule_plex_history(
     maker = cast("async_sessionmaker[AsyncSession]", state.sessionmaker)
     seeding = cast("set[int]", state.seeding)
     secret_key = secret.get_secret_value()
-    plex = build_plex_media(request, settings, secret_key)
 
     async def run() -> None:
         while user_id in seeding:
             await asyncio.sleep(0.05)
+        read = cast(PlexRoutes, state.plex_routes).begin(user_id)
+        async with maker() as db:
+            link = await get_link(db, user_id, "plex")
+            if link is None or link.credential_enc != plex_token_enc:
+                return
+            runtime = settings.resolve_runtime(await load_runtime_settings(db))
+            plex = build_plex_media(state, settings, secret_key, link, runtime, read)
         history = PlexCatalogService(plex, None, cast("Cache", state.catalog_cache))
         await import_plex_history(
             maker,

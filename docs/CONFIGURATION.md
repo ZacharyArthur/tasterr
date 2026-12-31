@@ -33,8 +33,8 @@ Use `$$` for a literal dollar sign inline, and single-quote literal dollars in
 Compose file. See [Docker's substitution reference](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
 Never share rendered Compose configuration: it includes secrets.
 
-The example pins `2.5.0`, which adds [seasonal anime](#seasonal-anime).
-Read the [release notes](releases/v2.5.0.md) before upgrading.
+The example pins `2.6.0`, which adds [preferred Plex connections](#preferred-plex-connection).
+Read the [release notes](releases/v2.6.0.md) before upgrading.
 Configure at least one sign-in provider: Seerr, pinned Plex, or Jellyfin.
 Existing deployments should replace their Compose file in place and preserve the
 project name and data volume; moving to a new directory/project can select a new,
@@ -61,6 +61,7 @@ empty volume. Keep the existing `.env` rather than replacing it with placeholder
 | `TASTERR_PORT` | No | `8000` | Uvicorn container port and healthcheck target. |
 | `TASTERR_FORWARDED_ALLOW_IPS` | No | `127.0.0.1` | Comma-separated direct proxy-peer IP addresses or CIDRs allowed to supply forwarded client/scheme headers. |
 | `TASTERR_PLEX_MAX_CONNECTION_PROBES` | No | `6` | Maximum unauthenticated Plex identity probes per advertised server resource. Accepts 3–12. Up to four resources are probed concurrently, so raising it can increase aggregate bounded discovery traffic. |
+| `TASTERR_PLEX_ROUTE` | No | unset | Override and lock the [household Plex route](#preferred-plex-connection). Copy a verified ID from Settings > Connections. Empty or whitespace-only values count as unset. Any other value must contain exactly 64 lowercase hexadecimal characters or startup fails. |
 | `TASTERR_WATCH_HISTORY_DAYS` | No | `365` | Initial lookback in days for a link's first Plex or Jellyfin history sync. Accepts 1–3650; invalid, null, or empty values fail boot. Server-side only. |
 | `TASTERR_HIDE_LIBRARY_ITEMS` | No | unset | Override household library hiding with `true` or `false`; locks the admin control. |
 | `TASTERR_HIDE_WATCHED_ITEMS` | No | unset | Override household watched-title hiding (on by default) with `true` or `false`; locks the admin control. |
@@ -86,7 +87,7 @@ IP). Empty passwords are refused before any upstream call unless
 | Variable | Default | Purpose |
 |---|---|---|
 | `TASTERR_MEDIA_NETWORK` | unset | Existing external Docker network used only with `docker-compose.seerr-network.yml` when Seerr runs on this same Docker host in another Compose project. |
-| `TASTERR_IMAGE` | `ghcr.io/zacharyarthur/tasterr:2.5.0` in the published example; `tasterr:latest` in source Compose | Optional image tag/digest override. |
+| `TASTERR_IMAGE` | `ghcr.io/zacharyarthur/tasterr:2.6.0` in the published example; `tasterr:latest` in source Compose | Optional image tag/digest override. |
 | `TASTERR_HTTP_PORT` | `127.0.0.1:8000` | Host-side port or bind expression. Set `8000` or a specific LAN IP and port only for intentional direct LAN access. |
 | `TASTERR_ENV_FILE` | `.env` | Environment file loaded by the bundled Compose service. With an alternate file, pass the same file to Compose via `--env-file`. This is a Compose concern, not an application requirement. |
 
@@ -148,11 +149,13 @@ Administrators manage these non-secret values in the Settings screen:
 - library hiding and up to eight excluded subscription-service identifiers (both off by default);
 - watched-title hiding (on by default, using each member's own history);
 - offered sign-in methods (every configured method by default; recovery below);
+- [preferred Plex connection](#preferred-plex-connection) (Automatic by default);
 - enabled/disabled rail types;
 - dark/light theme and crimson, azure, violet, emerald, or amber accent.
 
-They are stored in SQLite, returned through an explicit public response model, and
-never accept URLs, keys, tokens, cookies, or credentials.
+They are stored in SQLite and never accept URLs, keys, tokens, cookies, or
+credentials. Only public preferences enter `PublicConfig`. Plex route IDs and
+diagnostics are visible only to administrators.
 
 The metadata language applies to display-facing TMDB reads: titles, overviews,
 details, genre rail names, regions, and providers. Settings offers TMDB's primary
@@ -215,7 +218,8 @@ fields, including `false` and `[]`. The admin screen shows effective values and 
 saving other preferences preserves the underlying stored values, which take effect
 again after removing overrides. Invalid exclusion IDs or malformed environment
 values (including empty strings, JSON `null`, booleans/numeric strings/floats in the
-ID array) fail validation; omit the variable entirely to leave a preference editable.
+ID array) fail validation. Omit the variable entirely to leave a preference editable.
+For `TASTERR_PLEX_ROUTE`, a blank value also leaves the control editable.
 Changing region clears editable excluded services; locked provider IDs remain fixed
 and are evaluated in the new region.
 
@@ -251,7 +255,7 @@ edit Settings again. The variable locks all method checkboxes and overrides,
 without replacing, the stored denylist. Removing it restores the previous choice;
 keep your session open and correct that choice before signing out. Omit the
 variable entirely to leave Settings editable. This setting is available in the
-example's pinned `2.5.0` image.
+example's pinned `2.6.0` image.
 
 ## Member accounts and taste sources
 
@@ -395,6 +399,58 @@ the server for the affected account). With `PLEX_SERVER_ID`, only the pinned ser
 is read. Without pinning, usable sibling servers continue to work while the dead
 share is present. Plex's current access-removal flow is documented in
 [Managing Library Access](https://support.plex.tv/articles/201105738-creating-and-managing-server-shares/).
+
+### Preferred Plex connection
+
+Continue Watching and watch history start in
+**Automatic**. Tasterr learns a working connection for each Plex link and server
+after a successful media read. A household preference applies only when plex.tv
+advertises that connection to the member. Otherwise Automatic still works.
+Choosing a route never changes sign-in, server access or `PLEX_SERVER_ID`.
+
+1. Link Plex on **Account**. As an administrator, open **Settings > Connections**
+   and run **Test Plex**. The test checks the eligible connections within the
+   probe limit using your own link. Server and route numbers apply to this test
+   only. Testing leaves learned routes and cooldowns alone.
+2. Select a verified result and **Save** to prefer it for the household.
+   Alternatively, use **Copy ID**, set `TASTERR_PLEX_ROUTE` to that ID and
+   restart Tasterr (recreate the container with `docker compose up -d`).
+   Never enter a URL or token. The override locks selection and Automatic while
+   leaving Test Plex and Copy ID available. Remove it and restart to restore the
+   saved choice.
+
+Connections shows the source (environment, saved or automatic) and your own
+latest observation from a test or media discovery. **Working** means the chosen
+route verified, or any route verified in Automatic. **Fallback** means only
+another route verified. **Unavailable** means none verified in a completed
+check. **Untested** means there is no observation yet. Opening Settings does
+not poll Plex.
+
+Health measures whether the server answered `/identity` correctly. If the
+chosen route and a higher-priority alternative verify together, the alternative
+can serve the request while the chosen route still shows **Working**. The
+last successful identity check shows the chosen route's time in milliseconds
+when it verified, or a verified alternative's time otherwise. That timing can
+predate a failure.
+Media reads can still fail, and plex.tv, other servers, Jellyfin, TMDB and
+other rails can still delay Home.
+
+A preferred route gets up to 500 ms before alternatives start, less if it
+fails early. If a saved or environment route fails verification, loses to
+another route or fails its media read, it becomes a last resort for **15 minutes**
+on that link and server. A failed media read is never retried in the same request.
+Home caches even an empty Continue Watching rail for **five minutes** after
+loading. Saving a route leaves that cache intact. A cache miss during cooldown
+can use an alternative. The first eligible discovery after cooldown tries the
+chosen route first again.
+
+Automatic can keep using a working relay after a local connection recovers.
+Run Test Plex and save the local route, or explicitly choose **Automatic** and
+**Save** even if already automatic. This reset clears the saved choice, learned
+routes, cooldowns and status for every link. Rotating `TASTERR_SECRET_KEY`
+changes route IDs. Reconnect affected accounts, retest and replace any saved
+or environment ID. A stale ID matches nothing and leaves automatic discovery
+in effect.
 
 ## Seasonal anime
 
@@ -569,9 +625,13 @@ signals, session material, and household viewing behavior.
 
 ## Upgrade and rollback
 
-Both v2.5.0 and v2.4.0 use revision `0010`. Record the running digest and
-validate a backup before upgrading. To return from v2.5.0 to v2.4.0, stop the
-writer and recreate the service using the previous v2.4.0 digest and the same
+Plex route selection needs no migration. To roll back this feature, remove
+`TASTERR_PLEX_ROUTE` and restart to unlock the control, save **Automatic**,
+then redeploy the previous image. No database downgrade is needed for this change.
+
+Versions 2.6.0, 2.5.0 and 2.4.0 use revision `0010`. Record the running digest and
+validate a backup before upgrading. To return from v2.6.0 to v2.5.0, stop the
+writer and recreate the service using the previous v2.5.0 digest and the same
 volume. No Alembic downgrade is needed. The steps below cover older versions.
 
 Migration `0010` adds `watched_trakt` uniqueness and deletes rebuildable profile
@@ -660,7 +720,7 @@ npx @devcontainers/cli exec --workspace-folder . bash -lc 'set -a; . /tmp/taster
 
 Never put live values in `.env.example`, the repository, command output, test
 fixtures, or evidence. Record only versions and generic exercised/skipped/pass/fail
-results. Every v2.5 release candidate must pass these live contracts and the full
+results. Every v2.6 release candidate must pass these live contracts and the full
 release gate before tagging, or record the narrow release-owner exception in
 [RELEASING.md section 5](RELEASING.md#5-run-live-seerr-plex-jellyfin-and-trakt-contracts).
 

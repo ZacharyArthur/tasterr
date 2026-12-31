@@ -359,7 +359,9 @@ def test_jellyfin_connection_key_scoped_or_public(
         assert len(calls) == 1
 
 
-@pytest.mark.parametrize("outcome", ["success", "empty", "refused", "outage", "deadline"])
+@pytest.mark.parametrize(
+    "outcome", ["success", "empty", "refused", "outage", "deadline", "unreadable"]
+)
 def test_plex_connection_uses_own_link_and_pinned_discovery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, outcome: str
 ) -> None:
@@ -375,7 +377,9 @@ def test_plex_connection_uses_own_link_and_pinned_discovery(
                     provider="plex",
                     external_id="8",
                     display_name="private-name",
-                    credential_enc=encrypt_token(SECRET, PLEX_TOKEN),
+                    credential_enc=encrypt_token(SECRET, PLEX_TOKEN)
+                    if outcome != "unreadable"
+                    else "invalid-encryption",
                 )
             )
             db.add(
@@ -429,7 +433,24 @@ def test_plex_connection_uses_own_link_and_pinned_discovery(
 
             monkeypatch.setattr(PlexMediaClient, "account", expired)
         response = client.post("/api/v1/connection-test", json={"target": "plex"})
-        assert response.json() == {
+        body = response.json()
+        if outcome == "unreadable":
+            assert not calls and not body["ok"]
+            assert body["detail"] == "Link Plex on your Account page to test it"
+            return
+        if outcome in ("success", "empty"):
+            status = body.pop("plex_status")
+            rows = body.pop("plex_routes")
+            assert client.get("/api/v1/settings").json()["plex_status"] == status
+            if outcome == "success":
+                assert len(rows) == 1
+                assert len(rows[0]["route_id"]) == 64
+                assert rows[0]["latency_ms"] >= 0
+                assert status == {"health": "working", "last_success_ms": rows[0]["latency_ms"]}
+            else:
+                assert rows == []
+                assert status == {"health": "unavailable", "last_success_ms": None}
+        assert body == {
             "target": "plex",
             "ok": outcome == "success",
             "detail": "Connection successful"
