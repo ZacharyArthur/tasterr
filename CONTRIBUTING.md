@@ -36,6 +36,46 @@ just types        # regenerate frontend API types after schema changes
 just check        # full required quality gate
 ```
 
+## Comparing Home startup
+
+Run the offline benchmark in the devcontainer before changing production code.
+Keep the same script, dependencies and machine for the candidate. From the repo
+root, save the revision, working tree status, timings and synthetic feed locally.
+
+```bash
+cd backend
+git rev-parse HEAD
+git status --short
+uv run python -m scripts.benchmark_home > /tmp/home-before.json 2> /tmp/home-before.log
+cat /tmp/home-before.log
+```
+
+Repeat from the same directory with `after` in both output filenames. Check
+both runs exited successfully, then compare the complete ordered responses
+with `cmp /tmp/home-before.json /tmp/home-after.json`. Any difference needs
+investigation. Compare median and worst milliseconds, request counts and peak
+in-flight requests per category and overall in the logs. Missing categories
+had zero requests. Use `just check` for score and work-bound tests. Elapsed
+time depends on the machine and is never a CI threshold.
+
+Each scenario uses three independent apps with fresh temporary SQLite files,
+isolated settings, diagnostics off and 10 ms per fake provider request. The
+logical date is 2026-01-15. One member has 20 watchlist entries, three newer
+requests with overlapping recommendations and four Jellyfin resume titles.
+Spanish display data keeps source reads separate from English taste facts.
+Both candidate pools reach 150. US service 8 covers odd IDs and Seerr reports
+every third ID available. Library hiding and service exclusions are off, so
+`scoring` counts only upstream ranking misses. Badge hydration, browser work,
+app setup, priming and response comparisons are outside the timed signed-in
+`GET /api/v1/home`.
+
+Cold starts without derived data. Other runs prime once, then repeat immediately
+or advance only the cache clock by 6 minutes (resume and scoring expire),
+50 minutes (also trending and discovery) or 7 hours (also display details).
+The profile run instead backdates only the persisted profile by 25 hours.
+The script checks cache misses and feed equality across samples. It leaves
+event loop deadlines, history throttles and Plex cooldowns on real time.
+
 ## Change workflow
 
 New features, behavior changes, and architecture decisions require an OpenSpec change

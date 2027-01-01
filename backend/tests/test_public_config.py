@@ -68,6 +68,7 @@ def _sentineled_settings() -> Settings:
         "tasterr_excluded_service_ids": [8],
         "tasterr_sign_in_methods": ["jellyfin"],
         "tasterr_watch_history_days": 730,
+        "tasterr_home_timings": True,
         "jellyfin_allow_empty_password": True,
         "jellyfin_internal_url": "http://jellyfin-sentinel:8096",
     }
@@ -109,6 +110,7 @@ def test_serialized_output_contains_no_secret_values() -> None:
     assert "hide_watched_items" not in dumped
     assert "excluded_service_ids" not in dumped
     assert "watch_history" not in dumped
+    assert "home_timings" not in dumped
     assert "sign_in_methods" not in dumped
 
 
@@ -154,7 +156,8 @@ def test_plex_probe_limit_has_no_client_or_runtime_projection() -> None:
 
 
 def test_v2_private_fields_are_absent_from_browser_contracts() -> None:
-    fields = _property_names(create_app(Settings()).openapi())
+    fields = _property_names(create_app(Settings(tasterr_home_timings=True)).openapi())
+    assert {"home_timings", "tasterr_home_timings"}.isdisjoint(RuntimeSettings.model_fields)
     assert fields.isdisjoint(
         {
             "plex_token",
@@ -175,6 +178,8 @@ def test_v2_private_fields_are_absent_from_browser_contracts() -> None:
             "rating_key",
             "tasterr_plex_max_connection_probes",
             "tasterr_watch_history_days",
+            "tasterr_home_timings",
+            "home_timings",
             "profile",
             "profiles",
             "similarity",

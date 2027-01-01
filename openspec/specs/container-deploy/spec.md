@@ -135,14 +135,13 @@ action pins, and no secret-bearing build args or image layers.
 ### Requirement: Production HTTP metadata is private and hardened
 
 The production server SHALL disable request access logging and its identifying
-server header.
+server header. Application-owned logs MUST contain only generic operational
+outcomes and, when enabled, the fixed Home timing summary. Neither may contain
+request targets, query strings, search terms, household user identifiers,
+title/viewing data, credentials, tokens, cookies, internal/live URLs or
+upstream response bodies.
 
 #### Details
-
-Application-owned logs MUST contain generic operational outcomes only
-and MUST NOT contain request targets, query strings, search terms, household user
-identifiers, title/viewing data, credentials, tokens, cookies, internal/live URLs, or
-upstream response bodies.
 
 Every application HTTP response, including API, SPA, static, fallback, framework
 error, and synthesized unhandled-error responses, SHALL set an application-owned
@@ -163,8 +162,8 @@ only when the effective request scheme is HTTPS after trusted-proxy processing.
 
 - **WHEN** authentication, recommendation seeding, rails, or media requests emit an
   operational log event
-- **THEN** the event describes only the generic outcome and contains no household
-  user identifier, title, viewing datum, credential, internal URL, or upstream body
+- **THEN** the event contains only a generic outcome or the explicitly enabled fixed Home durations
+- **AND** neither includes a household user identifier, title, viewing datum, credential, internal URL or upstream body
 
 #### Scenario: API and SPA responses carry the fixed policy
 
@@ -198,3 +197,28 @@ Content Security Policy SHALL default to same-origin resources, forbid object em
 #### Scenario: Poster access grants no script or API access
 - **WHEN** the SPA displays a MAL poster
 - **THEN** the poster host is allowed only in img-src, receives no referrer and cannot supply scripts, frames or browser API responses
+
+### Requirement: Home timings contain only fixed operational durations
+
+When enabled, the server SHALL emit one local `home_timings` summary per
+`GET /api/v1/home` request, including failures and cancellation. Its only
+payload fields SHALL be `total_ms`, `setup_ms`, `catalog_ms`, `continue_ms`,
+`my_list_ms`, `recommended_ms`, `more_like_ms`, `unexpected_ms` and
+`hero_ms`, all nonnegative rounded integer milliseconds, zero for stages
+that did not run. Timing failures MUST NOT affect normal request outcomes.
+
+#### Scenario: Overlapping work
+- **WHEN** catalog, Continue Watching and personalized work overlap
+- **THEN** total measures elapsed server time independently of stage durations
+- **AND** catalog reports the longest ordinary initial catalog fetch and each personalized stage measures its own fetch
+
+#### Scenario: Work ends early
+- **WHEN** authentication fails, a provider degrades, a request is cancelled or the feed fails
+- **THEN** the same field set reports elapsed work up to termination with no status, error text or additional records from the timing feature
+- **AND** propagation, cleanup, status codes and fallbacks are unchanged
+
+#### Scenario: Privacy under concurrent traffic
+- **WHEN** multiple users request Home, other rails or a household blend
+- **THEN** each Home request has isolated durations and no other route emits a timing summary
+- **AND** timing output contains no identifiers, provider names, dynamic labels, titles, counts, URLs, query data, secrets, headers, bodies or exception details
+- **AND** general logging levels and disabled access logging remain unchanged and the app sends no telemetry

@@ -206,6 +206,20 @@ profile, scoring, decay, and diversity logic sits between API and clients so it 
 unit-testable without network mocks. Derived title vectors and user profiles are
 rebuildable SQLite caches; raw signals remain the durable source.
 
+Personalized Home rows share one database session and run in order. Within
+My List and recommendation source collection, up to four independent catalog
+reads overlap. Results merge in source order. Household recommendations use
+the same collection logic one member at a time.
+
+Discovery still checks required exclusions before scoring. Unexpected Picks
+selects its lowest nonnegative similarity quarter before checking the library
+for a ranking boost. A selected service in the active region can already supply
+that boost. Visible badges fetch actual availability separately.
+
+Optional [Home timings](CONFIGURATION.md#home-timings) follow each request
+through the rail context. The server logs fixed durations only and sends no
+timing fields to the browser.
+
 Sign-in, linking, and Home evaluate a bounded incremental Seerr request-history
 sync. Each link has a six-hour attempt throttle and a success watermark with a
 24-hour overlap. Imports skip titles already requested in Tasterr. Per-user

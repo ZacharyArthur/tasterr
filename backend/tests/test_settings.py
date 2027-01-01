@@ -65,6 +65,7 @@ ENV_VARS = (
     "TASTERR_HOST",
     "TASTERR_PORT",
     "TASTERR_FORWARDED_ALLOW_IPS",
+    "TASTERR_HOME_TIMINGS",
     "TASTERR_PLEX_MAX_CONNECTION_PROBES",
     "TASTERR_PLEX_ROUTE",
     "TASTERR_WATCH_HISTORY_DAYS",
@@ -79,6 +80,19 @@ ENV_VARS = (
 def clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for var in ENV_VARS:
         monkeypatch.delenv(var, raising=False)
+
+
+def test_home_timings_are_opt_in(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().tasterr_home_timings is False
+    monkeypatch.setenv("TASTERR_HOME_TIMINGS", "true")
+    enabled = Settings()
+    assert enabled.tasterr_home_timings is True
+    monkeypatch.setenv("TASTERR_HOME_TIMINGS", "false")
+    assert enabled.tasterr_home_timings is True
+    assert Settings().tasterr_home_timings is False
+    monkeypatch.setenv("TASTERR_HOME_TIMINGS", "maybe")
+    with pytest.raises(ValidationError):
+        Settings()
 
 
 def test_plex_route_override(clean_env: None, monkeypatch: pytest.MonkeyPatch) -> None:

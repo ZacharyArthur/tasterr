@@ -109,6 +109,9 @@ services:
       # TASTERR_WATCH_HISTORY_DAYS: default 365, range 1-3650; first Plex/Jellyfin
       # history sync only. Caps unchanged; restart and Reset taste profile to re-import.
       # TASTERR_WATCH_HISTORY_DAYS: ${TASTERR_WATCH_HISTORY_DAYS:-365}
+
+      # Optional Home timings in server logs. Enable briefly for troubleshooting.
+      # TASTERR_HOME_TIMINGS: ${TASTERR_HOME_TIMINGS:-false}
       # TASTERR_HIDE_LIBRARY_ITEMS: default unset (admin preference); explicit
       # true/false overrides and locks the admin control. Omit to leave editable.
       # TASTERR_HIDE_LIBRARY_ITEMS: ${TASTERR_HIDE_LIBRARY_ITEMS}

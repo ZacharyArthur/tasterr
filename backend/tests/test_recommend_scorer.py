@@ -12,6 +12,7 @@ from tasterr.recommend.scorer import (
     rank,
     rank_exploration,
     score,
+    select_exploration,
 )
 from tasterr.recommend.signals import SignalKind, TitleKey
 
@@ -117,9 +118,8 @@ def test_exploration_admits_only_lowest_quarter_then_orders_by_quality() -> None
     quality = _candidate(("movie", 2), {"different": 1.0}, vote_average=9.0)
     obvious = [_candidate(("movie", tmdb_id), {"profile": 1.0}) for tmdb_id in range(3, 9)]
 
-    assert [
-        candidate.key for candidate in rank_exploration(profile, [*obvious, quality, low], limit=20)
-    ] == [("movie", 2), ("movie", 1)]
+    fringe = select_exploration(profile, [*obvious, quality, low])
+    assert rank_exploration(fringe, limit=20) == [quality, low]
 
 
 def test_exploration_quarter_is_relative_for_broad_narrow_and_uniform_pools() -> None:
@@ -134,15 +134,9 @@ def test_exploration_quarter_is_relative_for_broad_narrow_and_uniform_pools() ->
     ]
     uniform = [_at_similarity(index, 0.5) for index in reversed(range(30, 35))]
 
-    assert [candidate.key for candidate in rank_exploration(profile, broad, 20)] == [
-        ("movie", 1),
-        ("movie", 2),
-    ]
-    assert [candidate.key for candidate in rank_exploration(profile, narrow, 20)] == [("movie", 20)]
-    assert [candidate.key for candidate in rank_exploration(profile, uniform, 20)] == [
-        ("movie", 30),
-        ("movie", 31),
-    ]
+    assert select_exploration(profile, broad) == broad[:2]
+    assert select_exploration(profile, narrow) == narrow[:1]
+    assert select_exploration(profile, uniform) == [uniform[-1], uniform[-2]]
 
 
 def test_exploration_is_relative_negative_safe_unique_and_deterministic() -> None:
@@ -155,11 +149,29 @@ def test_exploration_is_relative_negative_safe_unique_and_deterministic() -> Non
         _candidate(("movie", 3), {"profile": 1.0}),
     ]
 
-    first = rank_exploration(profile, candidates, limit=20)
-    second = rank_exploration(profile, list(reversed(candidates)), limit=20)
+    first = select_exploration(profile, candidates)
+    second = select_exploration(profile, list(reversed(candidates)))
 
     assert [candidate.key for candidate in first] == [("movie", 2)]
     assert [candidate.key for candidate in second] == [("movie", 2)]
+
+
+def test_exploration_matches_original_quarter_and_scores_at_rounding_boundaries() -> None:
+    profile = {"profile": 1.0}
+    ordered = [
+        _candidate(("movie", 2), {"other": 1.0}),
+        _candidate(("tv", 1), {"other": 1.0}, available=True),
+        *[_at_similarity(i, i / 10) for i in range(3, 10)],
+    ]
+    assert select_exploration(profile, []) == []
+    for count in range(len(ordered) + 1):
+        # The last copy wins and negative matches do not count towards the quarter.
+        pool = [_at_similarity(2, -1.0), _at_similarity(1, -0.5), *reversed(ordered[:count])]
+        expected = ordered[: math.ceil(count / 4)]
+        fringe = select_exploration(profile, pool)
+        assert fringe == expected
+        # An empty profile leaves just the original quality, boost and diversity terms.
+        assert rank_exploration(fringe, 20) == rank({}, expected, 20)
 
 
 def test_exploration_reuses_availability_and_diversity_ranking() -> None:
@@ -169,7 +181,8 @@ def test_exploration_reuses_availability_and_diversity_ranking() -> None:
     fresh = _candidate(("movie", 3), {"genre:comedy": 1.0})
     obvious = [_candidate(("movie", tmdb_id), {"profile": 1.0}) for tmdb_id in range(4, 13)]
 
-    picked = rank_exploration(profile, [*obvious, clone, fresh, lead], limit=3)
+    fringe = select_exploration(profile, [*obvious, clone, fresh, lead])
+    picked = rank_exploration(fringe, limit=3)
 
     assert [candidate.key for candidate in picked] == [
         ("movie", 1),

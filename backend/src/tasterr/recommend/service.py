@@ -9,14 +9,13 @@ raise upstream/storage errors; the rail seam degrades them to an omitted rail
 import asyncio
 import logging
 from collections.abc import Awaitable
-from contextlib import suppress
 from datetime import date, timedelta
 from random import Random
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tasterr.catalog.availability import AvailabilityService
-from tasterr.catalog.models import MediaSummary
+from tasterr.catalog.models import MediaDetail, MediaSummary
 from tasterr.catalog.service import CatalogService
 from tasterr.clients.errors import UpstreamError
 from tasterr.db.models import Signal, utcnow
@@ -30,6 +29,7 @@ from tasterr.recommend.scorer import (
     hidden_titles,
     rank,
     rank_exploration,
+    select_exploration,
 )
 from tasterr.recommend.signals import STRONG_POSITIVE_KINDS, WATCHED_KINDS, MediaType, TitleKey
 
@@ -38,6 +38,7 @@ logger = logging.getLogger("tasterr.recommend")
 VECTOR_MAX_AGE = timedelta(days=30)
 PROFILE_MAX_AGE = timedelta(hours=24)
 BUILD_CONCURRENCY = 8
+MY_LIST_CONCURRENCY = 4
 CANDIDATE_CAP = 150
 RAIL_SIZE = 20
 MIN_HOUSEHOLD_MEMBERS = 2
@@ -170,9 +171,8 @@ class TasteService:
                 for signal in signals
                 if _key(signal) == source_key and _kind(signal) in STRONG_POSITIVE_KINDS
             )
-            try:
-                detail = await self._catalog.detail(*source_key)
-            except UpstreamError:
+            detail = await self._detail(source_key)
+            if detail is None:
                 continue
             self.discovery_source_succeeded = True
             pool: dict[TitleKey, MediaSummary] = {}
@@ -195,10 +195,8 @@ class TasteService:
         signals = await store.load_signals(self._db, user_id)
         kinds = [(_key(signal), _kind(signal)) for signal in signals]
         pool = await self._exploration_pool(profile, hidden_titles(kinds) | engaged_titles(kinds))
-        candidates = await self._to_candidates(list(pool))
-        return [
-            pool[candidate.key] for candidate in rank_exploration(profile, candidates, RAIL_SIZE)
-        ]
+        fringe = await self._to_candidates(list(pool), exploration_profile=profile)
+        return [pool[candidate.key] for candidate in rank_exploration(fringe, RAIL_SIZE)]
 
     async def household_blend(self, user_ids: list[int]) -> list[MediaSummary]:
         if not MIN_HOUSEHOLD_MEMBERS <= len(user_ids) <= MAX_HOUSEHOLD_MEMBERS or len(
@@ -246,14 +244,15 @@ class TasteService:
                 _key(s) for s in signals if _kind(s) == "watchlist" and _key(s) not in hidden
             )
         )[:RAIL_SIZE]
-        items: list[MediaSummary] = []
-        for media_type, tmdb_id in keys:
-            try:
-                detail = await self._catalog.detail(media_type, tmdb_id)
-            except UpstreamError:
-                continue
-            items.append(_to_summary(detail))
-        return items
+        slots = asyncio.Semaphore(MY_LIST_CONCURRENCY)
+
+        async def resolve(key: TitleKey) -> MediaDetail | None:
+            async with slots:
+                return await self._detail(key)
+
+        async with asyncio.TaskGroup() as group:
+            details = [group.create_task(resolve(key)) for key in keys]
+        return [_to_summary(detail) for task in details if (detail := task.result()) is not None]
 
     # ── explain ────────────────────────────────────────────────────────────
 
@@ -268,6 +267,12 @@ class TasteService:
         return explain(profile, record.vector)
 
     # ── internals ──────────────────────────────────────────────────────────
+
+    async def _detail(self, key: TitleKey) -> MediaDetail | None:
+        try:
+            return await self._catalog.detail(*key)
+        except UpstreamError:
+            return None
 
     async def _candidate_pool(
         self,
@@ -284,20 +289,28 @@ class TasteService:
         cap = CANDIDATE_CAP if limit is None else max(0, limit)
         if cap == 0:
             return {}
-        sources: list[list[MediaSummary]] = []
-        for key in self._source_titles(signals, hidden):
+        keys = self._source_titles(signals, hidden)
+        async with asyncio.TaskGroup() as group:
+            details = [group.create_task(self._detail(key)) for key in keys]
+            genres = group.create_task(self._top_genre_ids(profile))
+        sources = [
+            detail.recommendations + detail.similar
+            for task in details
+            if (detail := task.result()) is not None
+        ]
+
+        async def discover(genre_id: int | None = None) -> list[MediaSummary] | None:
             try:
-                detail = await self._catalog.detail(*key)
+                if genre_id is None:
+                    return await self._catalog.trending()
+                return await self._catalog.discover("movie", genres=[genre_id])
             except UpstreamError:
-                continue
-            sources.append(detail.recommendations + detail.similar)
-        for genre_id in await self._top_genre_ids(profile):
-            try:
-                sources.append(await self._catalog.discover("movie", genres=[genre_id]))
-            except UpstreamError:
-                continue
-        with suppress(UpstreamError):
-            sources.append(await self._catalog.trending())
+                return None
+
+        async with asyncio.TaskGroup() as group:
+            pages = [group.create_task(discover(genre_id)) for genre_id in genres.result()]
+            pages.append(group.create_task(discover()))
+        sources.extend(page for task in pages if (page := task.result()) is not None)
         pool: dict[TitleKey, MediaSummary] = {}
         self.discovery_source_succeeded |= bool(sources)
         for summaries in sources:
@@ -400,25 +413,32 @@ class TasteService:
         by_lower = {name.lower(): genre_id for name, genre_id in genre_map.items()}
         return [by_lower[label] for label in labels if label in by_lower]
 
-    async def _to_candidates(self, keys: list[TitleKey]) -> list[Candidate]:
+    async def _to_candidates(
+        self, keys: list[TitleKey], *, exploration_profile: dict[str, float] | None = None
+    ) -> list[Candidate]:
         if self._catalog.discovery_filter is not None:
             eligible = await self._catalog.discovery_filter.eligible(keys)
             keys = [key for key in keys if key in eligible]
         records = await self.ensure_vectors(keys)
-        available = await self._in_library(list(records))
         selected = set(self._catalog.selected_service_ids)
-        return [
+        candidates = [
             Candidate(
                 key=key,
                 record=record,
-                available=key in available
-                or (
-                    record.watch_region == self._catalog.region
-                    and bool(selected.intersection(record.flatrate_provider_ids))
-                ),
+                available=record.watch_region == self._catalog.region
+                and not selected.isdisjoint(record.flatrate_provider_ids),
             )
             for key, record in records.items()
         ]
+        if exploration_profile is not None:
+            candidates = select_exploration(exploration_profile, candidates)
+        missing = [candidate.key for candidate in candidates if not candidate.available]
+        if missing:
+            available = await self._in_library(missing)
+            for candidate in candidates:
+                if candidate.key in available:
+                    candidate.available = True
+        return candidates
 
     async def _in_library(self, keys: list[TitleKey]) -> set[TitleKey]:
         """Titles earning the availability boost; Seerr unconfigured/down
