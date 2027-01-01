@@ -1,6 +1,7 @@
 """App factory and lifespan: migrate on boot, serve the API and the SPA."""
 
 import asyncio
+import re
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -46,6 +47,7 @@ from tasterr.db.migrate import upgrade_to_head
 from tasterr.plex_routes import PlexRoutes
 from tasterr.settings import Settings, get_settings
 
+HASHED_BUNDLE = re.compile(r"assets/[^/]+-[A-Za-z0-9_-]{8}\.(?:js|css)")
 CONTENT_SECURITY_POLICY = (
     "default-src 'self'; "
     "base-uri 'self'; "
@@ -270,8 +272,8 @@ class SpaFallback:
 
     /api/* traffic passes through untouched so the router fully owns its
     method semantics (404 for unknown paths, 405 with Allow for known paths,
-    for every HTTP verb). Everything else: GET/HEAD serve a real file or fall
-    back to index.html; other methods are 405.
+    for every HTTP verb). GET/HEAD serve a file or fall back to index.html
+    outside the /assets namespace. Other methods are 405.
     """
 
     def __init__(self, app: ASGIApp, static_dir: Path) -> None:
@@ -296,10 +298,26 @@ class SpaFallback:
                 status_code=405,
                 headers={"Allow": "GET, HEAD"},
             )
-        candidate = (self.static_root / path.lstrip("/")).resolve()
-        if candidate.is_file() and candidate.is_relative_to(self.static_root):
+        relative = path.lstrip("/")
+        requested = self.static_root / relative
+        candidate = requested.resolve()
+        index_file = (self.static_root / "index.html").resolve()
+        if (
+            candidate != index_file
+            and candidate.is_relative_to(self.static_root)
+            and candidate.is_file()
+        ):
+            # Only Vite's content-hashed bundle URLs are stable across deployments.
+            if requested == candidate and HASHED_BUNDLE.fullmatch(relative):
+                return FileResponse(
+                    candidate, headers={"Cache-Control": "public, max-age=31536000, immutable"}
+                )
             return FileResponse(candidate)
-        index_file = self.static_root / "index.html"
-        if index_file.is_file():
-            return FileResponse(index_file)
-        return JSONResponse({"detail": "SPA assets not built"}, status_code=404)
+        asset = relative == "assets" or relative.startswith("assets/")
+        if not asset and index_file.is_relative_to(self.static_root) and index_file.is_file():
+            return FileResponse(index_file, headers={"Cache-Control": "no-cache"})
+        return JSONResponse(
+            {"detail": "Not Found" if asset else "App shell unavailable"},
+            status_code=404,
+            headers={"Cache-Control": "no-store"},
+        )

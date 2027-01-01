@@ -79,11 +79,13 @@ def test_non_api_path_serves_index_html(tmp_path: Path) -> None:
     (settings.static_dir / "index.html").write_text("<!doctype html><title>tasterr</title>")
 
     with TestClient(create_app(settings)) as client:
-        response = client.get("/settings")
-
-    assert response.status_code == 200
-    assert "tasterr" in response.text
-    assert response.headers["content-type"].startswith("text/html")
+        for path in ("/", "/settings", "/index.html"):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert "tasterr" in response.text
+            assert response.headers["content-type"].startswith("text/html")
+            assert response.headers["cache-control"] == "no-cache"
+            assert client.head(path).headers["cache-control"] == "no-cache"
 
 
 def test_static_file_served_directly(tmp_path: Path) -> None:
@@ -98,6 +100,64 @@ def test_static_file_served_directly(tmp_path: Path) -> None:
 
     assert response.status_code == 200
     assert "console.log" in response.text
+    assert "immutable" not in response.headers.get("cache-control", "")
+
+
+def test_hashed_bundles_and_missing_assets(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    assets = settings.static_dir / "assets"
+    assets.mkdir(parents=True)
+    (settings.static_dir / "index.html").write_text("current shell")
+    bundles = ("index-aB_3-xY9.js", "index-12345678.css")
+    for bundle in bundles:
+        (assets / bundle).write_text("bundle")
+
+    with TestClient(create_app(settings)) as client:
+        for method in (client.get, client.head):
+            for bundle in bundles:
+                response = method(f"/assets/{bundle}")
+                assert response.status_code == 200
+                assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
+            for path in ("/assets", "/assets/", "/assets/old-12345678.js"):
+                missing = method(path)
+                assert missing.status_code == 404
+                assert missing.headers["content-type"] == "application/json"
+                assert missing.headers["cache-control"] == "no-store"
+        assert client.get("/assets/missing.js").json() == {"detail": "Not Found"}
+
+
+def test_missing_shell_is_not_cached(tmp_path: Path) -> None:
+    with TestClient(create_app(_settings(tmp_path))) as client:
+        for method in (client.get, client.head):
+            response = method("/settings")
+            assert response.status_code == 404
+            assert response.headers["cache-control"] == "no-store"
+
+
+def test_index_symlink_revalidates_and_cannot_escape_static_root(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    root = settings.static_dir
+    root.mkdir()
+    shell = root / "shell.html"
+    shell.write_text("current shell")
+    index = root / "index.html"
+    index.symlink_to(shell)
+    outside = tmp_path / "outside.html"
+    outside.write_text(SENTINEL)
+
+    with TestClient(create_app(settings)) as client:
+        for path in ("/", "/settings", "/index.html"):
+            response = client.get(path)
+            assert response.status_code == 200
+            assert response.text == "current shell"
+            assert response.headers["cache-control"] == "no-cache"
+        index.unlink()
+        index.symlink_to(outside)
+        for path in ("/", "/settings", "/index.html"):
+            response = client.get(path)
+            assert response.status_code == 404
+            assert response.headers["cache-control"] == "no-store"
+            assert SENTINEL not in response.text
 
 
 def test_api_spa_static_and_error_responses_carry_security_headers(tmp_path: Path) -> None:

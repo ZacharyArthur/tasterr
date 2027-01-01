@@ -43,14 +43,32 @@ async function watchTraffic(page: Page) {
 	return { unexpectedOrigins, posterReferers, mediaRequests };
 }
 
-test("keyboard users can choose a verified Plex route and reset it", async ({
-	page,
-}) => {
+async function mockPlexSettings(page: Page) {
 	const local = "a".repeat(64);
 	const remote = "b".repeat(64);
 	const saved: (string | null)[] = [];
 	await page.route("**/api/v1/auth/me", (route) =>
-		route.fulfill({ json: { id: 1, display_name: "Admin", is_admin: true } }),
+		route.fulfill({
+			json: { id: 1, display_name: "Admin", avatar_url: null, is_admin: true },
+		}),
+	);
+	await page.route("**/api/v1/home", (route) =>
+		route.fulfill({ json: { hero: [], rails: [] } }),
+	);
+	await page.route("**/api/v1/integrations", (route) =>
+		route.fulfill({
+			json: {
+				plex_server_pinned: false,
+				jellyfin_configured: false,
+				seerr: {
+					configured: true,
+					media_server: "plex",
+					plex: true,
+					jellyfin: false,
+					local: true,
+				},
+			},
+		}),
 	);
 	await page.route("**/api/v1/regions", (route) =>
 		route.fulfill({
@@ -83,6 +101,7 @@ test("keyboard users can choose a verified Plex route and reset it", async ({
 				target: "plex",
 				ok: true,
 				detail: "Connection successful",
+				plex_status: { health: "working", last_success_ms: 20 },
 				plex_routes: [
 					{ label: "Server 1, Local 1", route_id: local, latency_ms: 20 },
 					{ label: "Server 1, Remote 1", route_id: remote, latency_ms: 35 },
@@ -90,6 +109,56 @@ test("keyboard users can choose a verified Plex route and reset it", async ({
 			},
 		}),
 	);
+	return { saved, remote };
+}
+
+test.describe("phone Settings", () => {
+	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+	test("a later visit picks up an upgraded shell with the browser cache enabled", async ({
+		page,
+		context,
+	}) => {
+		// One worker owns the disposable build. Routing would disable Chromium's
+		// cache and prevent it from reusing the aged page without revalidation.
+		const shell = "/api/_e2e/shell?previous=";
+		try {
+			await expect(await page.request.post(`${shell}true`)).toBeOK();
+			await page.goto("/settings");
+			await expect(page).toHaveTitle("Previous build");
+		} finally {
+			await expect(await page.request.post(`${shell}false`)).toBeOK();
+		}
+		const next = await context.newPage();
+		await next.goto("/settings");
+		await expect(next).toHaveTitle("Tasterr");
+		await expect(
+			next.getByRole("button", { name: "Continue with Seerr" }),
+		).toBeVisible();
+	});
+
+	test("Test Plex shows route choices on the first visit from Home", async ({
+		page,
+	}) => {
+		await mockPlexSettings(page);
+		await page.goto("/");
+		await page.getByRole("button", { name: "Admin" }).tap();
+		await page.getByRole("menuitem", { name: "Settings" }).tap();
+		await expect(
+			page.getByRole("heading", { name: "Seerr integration" }),
+		).toBeVisible();
+		await expect(page.getByText("Source: Saved")).toBeVisible();
+		await page.getByRole("button", { name: "Test Plex" }).tap();
+		await expect(page.getByText("Health: Working")).toBeVisible();
+		await expect(page.getByRole("radio", { name: /Local 1/ })).toBeChecked();
+		await expect(page.getByRole("radio", { name: /Remote 1/ })).toBeVisible();
+	});
+});
+
+test("keyboard users can choose a verified Plex route and reset it", async ({
+	page,
+}) => {
+	const { saved, remote } = await mockPlexSettings(page);
 	await page.goto("/settings");
 	await page.getByRole("button", { name: "Test Plex" }).press("Enter");
 	await page.getByRole("radio", { name: /Local 1/ }).press("ArrowDown");
