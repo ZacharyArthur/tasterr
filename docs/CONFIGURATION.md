@@ -513,6 +513,16 @@ to **Respect Existing Headers**. Check that Cache Rules do not override the
 origin's policy for HTML. If a rule cached the previous interface, correct the
 rule and purge the affected page URLs before reloading.
 
+Update checks run before and after Tasterr sign-in. Keep the same proxy access
+rules for `/index.html` as for `/`. Clients that can open Tasterr need to fetch
+`/index.html` directly. Redirects to a sign-in page or to `/` make checks
+inconclusive.
+
+Tasterr keeps working and tries again on a later return. A stale proxy can
+hide an update. A proxy login screen with the same page structure and asset
+naming as Tasterr can look like an update. Serve matching HTML and assets
+together so a refresh during rollout can load the new interface.
+
 ## HTTP security and private logs
 
 Tasterr disables Uvicorn request access logs so search query strings are not written
@@ -637,8 +647,19 @@ signals, session material, and household viewing behavior.
 
 ## Upgrade and rollback
 
-Reload tabs that were open during an upgrade. If Settings still shows the
-previous interface, reload once to replace HTML cached by an older version.
+Reload existing tabs and installed apps once when upgrading from a version
+without update detection. After that, browsers and installed apps compare
+the loaded JavaScript and stylesheet with the deployed page at startup,
+when returning to the foreground and when restoring a page from memory.
+Checks run in the background, at most once a minute per page, without polling.
+A changed frontend counts even for a rollback or a rebuild of the same version.
+
+An untouched fresh launch may reload once automatically. A restored Android
+session or a page you've started using offers **Reload now** instead.
+Save any edits first. The button waits for pending work, including sign-in
+and account linking. If Settings still shows the previous interface, reload
+manually and check the [proxy settings](#https-and-trusted-proxies).
+
 **Connections** should show **Plex connection**, **Source** and **Health**
 before you run **Test Plex**.
 

@@ -8,6 +8,7 @@ import {
 import { DetailModal } from "./components/DetailModal";
 import { Footer } from "./components/Footer";
 import { Navbar } from "./components/Navbar";
+import { UpdateNotice } from "./components/UpdateNotice";
 import type { User } from "./lib/api";
 import { useMe } from "./lib/auth";
 import { useConfig } from "./lib/availability";
@@ -21,24 +22,35 @@ import { Settings } from "./routes/Settings";
 export function App() {
 	const me = useMe();
 
-	if (me.isPending) {
+	if (me.isSuccess && me.data !== null) return <Shell user={me.data} />;
+	return (
+		<>
+			<UpdateNotice />
+			<SessionScreen status={me.status} />
+		</>
+	);
+}
+
+function SessionScreen({
+	status,
+}: {
+	status: "pending" | "error" | "success";
+}) {
+	if (status === "pending") {
 		return (
 			<main className="flex min-h-screen items-center justify-center bg-app-bg text-app-muted-text">
 				Loading…
 			</main>
 		);
 	}
-	if (me.isError) {
+	if (status === "error") {
 		return (
 			<main className="flex min-h-screen items-center justify-center bg-app-bg text-status-error">
 				Backend unreachable
 			</main>
 		);
 	}
-	if (me.data === null) {
-		return <Login />;
-	}
-	return <Shell user={me.data} />;
+	return <Login />;
 }
 
 function Shell({ user }: { user: User }) {

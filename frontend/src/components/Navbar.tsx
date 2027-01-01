@@ -3,6 +3,7 @@ import { Link, NavLink } from "react-router";
 import type { User } from "../lib/api";
 import { useLogout } from "../lib/auth";
 import { useResetRecommendations } from "../lib/taste";
+import { UpdateNotice } from "./UpdateNotice";
 
 export function Navbar({ user }: { user: User }) {
 	const logout = useLogout();
@@ -44,6 +45,7 @@ export function Navbar({ user }: { user: User }) {
 	};
 	return (
 		<header className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 bg-app-bg/90 px-3 py-3 backdrop-blur sm:px-8">
+			<UpdateNotice />
 			<nav className="flex items-center gap-3 sm:gap-6">
 				<Link
 					to="/"

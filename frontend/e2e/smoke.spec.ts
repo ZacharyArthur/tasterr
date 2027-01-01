@@ -1,4 +1,10 @@
-import { expect, type Page, test } from "@playwright/test";
+import {
+	expect,
+	type Locator,
+	type Page,
+	type Route,
+	test,
+} from "@playwright/test";
 
 const origin = "http://127.0.0.1:8765";
 const winterAnime = "/anime?year=2026&season=winter";
@@ -112,8 +118,429 @@ async function mockPlexSettings(page: Page) {
 	return { saved, remote };
 }
 
+/** Report a different deployed entry script to the update check. */
+async function fulfillChangedShell(route: Route) {
+	const response = await route.fetch();
+	const body = (await response.text()).replace(
+		/\bindex-[\w-]{8}\.js/,
+		"index-old00001.js",
+	);
+	await route.fulfill({ response, body });
+}
+
+function railMovie(id: number) {
+	return {
+		id,
+		media_type: "movie",
+		title: `Rail Movie ${id}`,
+		overview: "",
+		poster_path: null,
+		backdrop_path: null,
+		year: 2026,
+		vote_average: 7,
+	};
+}
+
+for (const width of [390, 1280]) {
+	test(`untouched signed-in Home at ${width}px reloads once after its rails paint`, async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width, height: 844 });
+		await mockPlexSettings(page);
+		const items = Array.from({ length: 20 }, (_, index) =>
+			railMovie(index + 1),
+		);
+		await page.route("**/api/v1/home", (route) =>
+			route.fulfill({
+				json: {
+					hero: [],
+					rails: [{ id: "trending", title: "Trending Now", items }],
+				},
+			}),
+		);
+		// Playwright evaluations and locators count as user activation, which
+		// cancels the automatic reload. Let the page report its own layout.
+		await page.addInitScript(() => {
+			let frames = 0;
+			const check = () => {
+				const rail = document.querySelector("[data-rail-scroller]");
+				// A layout-driven scroll event fires on the frame after the layout.
+				if (rail && rail.scrollWidth > rail.clientWidth && ++frames === 3)
+					console.log("rails painted");
+				else requestAnimationFrame(check);
+			};
+			requestAnimationFrame(check);
+		});
+		const painted = page.waitForEvent("console", {
+			predicate: (message) => message.text() === "rails painted",
+		});
+		let documents = 0;
+		let probes = 0;
+		page.on("request", (request) => {
+			if (request.isNavigationRequest()) documents++;
+		});
+		await page.route("**/index.html", async (route) => {
+			if (++probes > 1) return route.continue();
+			await painted;
+			await fulfillChangedShell(route);
+		});
+		await page.goto("/", { waitUntil: "commit" });
+		await expect
+			.poll(() => ({ documents, probes }))
+			.toEqual({ documents: 2, probes: 2 });
+		await expect(
+			page.getByRole("heading", { name: "Trending Now" }),
+		).toBeVisible();
+		await expect(page.getByRole("button", { name: "Reload now" })).toHaveCount(
+			0,
+		);
+		expect(documents).toBe(2);
+	});
+}
+
 test.describe("phone Settings", () => {
 	test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+	for (const home of ["once", "always"]) {
+		test(`an untouched launch reloads once when old Home is served ${home}`, async ({
+			page,
+		}) => {
+			const upgrade = "/api/_e2e/upgrade?home=";
+			let documents = 0;
+			let probes = 0;
+			page.on("request", (request) => {
+				if (request.isNavigationRequest()) documents++;
+				if (request.url() === `${origin}/index.html`) probes++;
+			});
+			try {
+				await expect(await page.request.post(upgrade + home)).toBeOK();
+				await page.goto("/", { waitUntil: "commit" });
+				await expect.poll(() => probes).toBe(2);
+				await expect(
+					page.getByRole("button", { name: "Continue with Seerr" }),
+				).toBeVisible();
+				const reload = page.getByRole("button", { name: "Reload now" });
+				if (home === "always") {
+					await expect(reload).toBeVisible();
+				} else {
+					await expect(page.locator("script[type=module]")).not.toHaveAttribute(
+						"src",
+						/old00001/,
+					);
+					await expect(reload).toHaveCount(0);
+				}
+				expect(documents).toBe(2);
+			} finally {
+				await expect(await page.request.post(`${upgrade}current`)).toBeOK();
+			}
+		});
+	}
+
+	const controls = (page: Page) => ({
+		testPlex: page.getByRole("button", { name: "Test Plex" }),
+		reload: page.getByRole("button", { name: "Reload now" }),
+	});
+
+	const topOf = (control: Locator) =>
+		control.evaluate((element) => element.getBoundingClientRect().top);
+
+	const unobscured = (control: Locator) =>
+		control.evaluate((element) => {
+			const { x, y, width, height } = element.getBoundingClientRect();
+			return element.contains(
+				document.elementFromPoint(x + width / 2, y + height / 2),
+			);
+		});
+
+	async function expectClearOfBars(control: Locator) {
+		expect(
+			await control.evaluate((element) => {
+				const box = (selector: string) =>
+					document.querySelector(selector)?.getBoundingClientRect();
+				const { top, bottom } = element.getBoundingClientRect();
+				return (
+					top >= (box("header")?.bottom ?? Infinity) &&
+					bottom <= (box("[data-sticky-actions]")?.top ?? -Infinity)
+				);
+			}),
+		).toBe(true);
+		expect(await unobscured(control)).toBe(true);
+	}
+
+	async function focusAt(control: Locator, y: number) {
+		await control.focus();
+		await control.evaluate(
+			(element, y) =>
+				window.scrollBy(0, element.getBoundingClientRect().top - y),
+			y,
+		);
+		expect(await topOf(control)).toBeCloseTo(y, 0);
+		await expectClearOfBars(control);
+	}
+
+	const paint = (page: Page) =>
+		page.evaluate(
+			() =>
+				new Promise<void>((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+				),
+		);
+
+	async function setVisibility(page: Page, state: DocumentVisibilityState) {
+		await page.evaluate((value) => {
+			Object.defineProperty(document, "visibilityState", {
+				configurable: true,
+				value,
+			});
+			document.dispatchEvent(new Event("visibilitychange"));
+		}, state);
+		await paint(page);
+	}
+
+	/** Open a page on the current build, with an update to offer on return. */
+	async function openCurrent(page: Page, path: string) {
+		const now = Date.now();
+		await page.clock.setFixedTime(now);
+		const first = page.waitForResponse(`${origin}/index.html`);
+		await page.goto(path);
+		await (await first).finished();
+		return async () => {
+			await setVisibility(page, "hidden");
+			await page.route("**/index.html", fulfillChangedShell);
+			await page.clock.setFixedTime(now + 61_000);
+			await setVisibility(page, "visible");
+			// An open dialog hides the notice from role queries.
+			await expect(page.locator("[data-update-notice] button")).toBeInViewport({
+				ratio: 1,
+			});
+			await paint(page);
+		};
+	}
+
+	async function openSettings(page: Page) {
+		const { saved } = await mockPlexSettings(page);
+		const offerUpdate = await openCurrent(page, "/settings");
+		await expect(
+			page.getByRole("heading", { name: "Seerr integration" }),
+		).toBeVisible();
+		await expect(page.getByText("Source: Saved")).toBeVisible();
+		return { saved, offerUpdate };
+	}
+
+	test("tabbing back with the update notice showing keeps focus below the header", async ({
+		page,
+	}) => {
+		const { offerUpdate } = await openSettings(page);
+		await offerUpdate();
+		await focusAt(controls(page).testPlex, 148);
+		await page.keyboard.press("Shift+Tab");
+		const testSeerr = page.getByRole("button", { name: "Test Seerr" });
+		await expect(testSeerr).toBeFocused();
+		await paint(page);
+		await expectClearOfBars(testSeerr);
+	});
+
+	test("a resize that wraps the update notice keeps focus above the Save bar", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 373, height: 844 });
+		const { offerUpdate } = await openSettings(page);
+		await offerUpdate();
+		const { testPlex } = controls(page);
+		await focusAt(testPlex, 723);
+		const headerHeight = () =>
+			page.locator("header").evaluate((header) => header.clientHeight);
+		const before = await headerHeight();
+		await page.setViewportSize({ width: 372, height: 844 });
+		await expect.poll(headerHeight).toBeGreaterThan(before);
+		await paint(page);
+		await expect(testPlex).toBeFocused();
+		await expectClearOfBars(testPlex);
+	});
+
+	for (const width of [360, 390]) {
+		test(`widening from ${width}px keeps focus below the header`, async ({
+			page,
+		}) => {
+			await page.setViewportSize({ width, height: 844 });
+			const { offerUpdate } = await openSettings(page);
+			await offerUpdate();
+			const { testPlex } = controls(page);
+			await focusAt(testPlex, 165);
+			await page.setViewportSize({ width: 412, height: 844 });
+			await paint(page);
+			await expect(testPlex).toBeFocused();
+			await expectClearOfBars(testPlex);
+		});
+	}
+
+	test("widening leaves a focused control that was scrolled away alone", async ({
+		page,
+	}) => {
+		const { offerUpdate } = await openSettings(page);
+		await offerUpdate();
+		const { testPlex } = controls(page);
+		await focusAt(testPlex, 165);
+		await page.evaluate(() => window.scrollTo(0, 0));
+		await expect(testPlex).not.toBeInViewport();
+		await paint(page);
+		await page.setViewportSize({ width: 412, height: 844 });
+		await paint(page);
+		await expect(testPlex).toBeFocused();
+		await expect(testPlex).not.toBeInViewport();
+		expect(await page.evaluate(() => window.scrollY)).toBe(0);
+	});
+
+	async function openTitleDuringUpdate(page: Page) {
+		await page.setViewportSize({ width: 390, height: 700 });
+		await mockPlexSettings(page);
+		const rails = Array.from({ length: 5 }, (_, index) => ({
+			id: `rail-${index + 1}`,
+			title: `Rail ${index + 1}`,
+			items: [railMovie(index + 1)],
+		}));
+		await page.route("**/api/v1/home", (route) =>
+			route.fulfill({ json: { hero: [], rails } }),
+		);
+		await page.route("**/api/v1/title/movie/3", (route) =>
+			route.fulfill({ status: 404, json: { detail: "Not found" } }),
+		);
+		const offerUpdate = await openCurrent(page, "/");
+		const cards = page.locator("[data-rail-item]");
+		await expect(cards).toHaveCount(5);
+		const card = cards.nth(2);
+		await card.focus();
+		await card.evaluate((element) =>
+			window.scrollBy(
+				0,
+				element.getBoundingClientRect().bottom - window.innerHeight + 4,
+			),
+		);
+		await expect(card).toBeInViewport({ ratio: 1 });
+		await card.click();
+		await expect(page.getByRole("dialog")).toBeVisible();
+		await offerUpdate();
+		return card;
+	}
+
+	for (const action of ["Escape", "Close", "Back"]) {
+		test(`${action} after a title update notice keeps the focused card in view`, async ({
+			page,
+		}) => {
+			const card = await openTitleDuringUpdate(page);
+			if (action === "Escape") await page.keyboard.press("Escape");
+			else if (action === "Close")
+				await page.getByRole("button", { name: "Close" }).tap();
+			else await page.goBack();
+			await expect(page.getByRole("dialog")).toHaveCount(0);
+			await expect(page).toHaveURL(`${origin}/`);
+			await paint(page);
+			await expect(card).toBeFocused();
+			await expect(card).toBeInViewport({ ratio: 1 });
+			const header = page.locator("header");
+			expect(await topOf(card)).toBeGreaterThanOrEqual(
+				await header.evaluate(
+					(element) => element.getBoundingClientRect().bottom,
+				),
+			);
+		});
+	}
+
+	test("an update notice keeps a focused footer link in view", async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 372, height: 844 });
+		const { offerUpdate } = await openSettings(page);
+		const link = page.getByRole("link", { name: "TMDB", exact: true });
+		await link.focus();
+		await page.evaluate(() =>
+			window.scrollTo(0, document.documentElement.scrollHeight),
+		);
+		await expect(link).toBeInViewport({ ratio: 1 });
+		await offerUpdate();
+		await expect(link).toBeFocused();
+		expect(await unobscured(link)).toBe(true);
+		await expect(link).toBeInViewport({ ratio: 1 });
+	});
+
+	test("a busy Reload now keeps focus, explains itself and ignores keys", async ({
+		page,
+	}) => {
+		const { offerUpdate } = await openSettings(page);
+		await offerUpdate();
+		let documents = 0;
+		page.on("request", (request) => {
+			if (request.isNavigationRequest()) documents++;
+		});
+		const gate = Promise.withResolvers<void>();
+		await page.route("**/api/v1/connection-test", async (route) => {
+			await gate.promise;
+			await route.fallback();
+		});
+		const { testPlex, reload } = controls(page);
+		await reload.focus();
+		// Start the work without moving focus.
+		await testPlex.evaluate((button: HTMLButtonElement) => button.click());
+		await expect(reload).toHaveAttribute("aria-disabled", "true");
+		await expect(reload).toHaveAccessibleDescription(
+			"Wait for the current operation to finish before reloading.",
+		);
+		await expect(reload).toBeFocused();
+		await page.keyboard.press("Enter");
+		await page.keyboard.press("Space");
+		await expect(reload).toBeFocused();
+		gate.resolve();
+		await expect(page.getByText("Health: Working")).toBeVisible();
+		await expect(reload).toBeEnabled();
+		await expect(reload).toBeFocused();
+		expect(documents).toBe(0);
+	});
+
+	// Just below the navbar, where a growing header would cover the focused
+	// control, and just above the Save bar, where moving down would.
+	for (const start of [80, 715]) {
+		test(`returning to Settings scrolled to y=${start} offers an update without losing edits`, async ({
+			page,
+		}) => {
+			let documents = 0;
+			page.on("request", (request) => {
+				if (request.isNavigationRequest()) documents++;
+			});
+			const { saved, offerUpdate } = await openSettings(page);
+			const { testPlex, reload } = controls(page);
+			await testPlex.tap();
+			const draft = page.getByRole("radio", { name: /Remote 1/ });
+			await draft.tap();
+			await expect(draft).toBeChecked();
+			await focusAt(testPlex, start);
+			// Near the Save bar the draft starts offscreen.
+			if (start === 80) expect(await unobscured(draft)).toBe(true);
+
+			await offerUpdate();
+			await expect(testPlex).toBeFocused();
+			await expectClearOfBars(testPlex);
+			if (start === 80) expect(await unobscured(draft)).toBe(true);
+
+			const settled = await topOf(testPlex);
+			for (const focused of [testPlex, reload]) {
+				await focused.focus();
+				for (let cycle = 0; cycle < 2; cycle++) {
+					await setVisibility(page, "hidden");
+					await setVisibility(page, "visible");
+					await expect(focused).toBeFocused();
+					expect(await topOf(testPlex)).toBeCloseTo(settled, 0);
+				}
+			}
+			await expect(draft).toBeChecked();
+			expect(saved).toEqual([]);
+			expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+			expect(documents).toBe(1);
+			await page.unroute("**/index.html");
+			await Promise.all([page.waitForEvent("load"), reload.tap()]);
+			await expect(page).toHaveURL(`${origin}/settings`);
+			await expect(reload).toHaveCount(0);
+		});
+	}
 
 	test("a later visit picks up an upgraded shell with the browser cache enabled", async ({
 		page,

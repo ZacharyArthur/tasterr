@@ -7,10 +7,19 @@ import {
 	screen,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { setConfirmedSession } from "../lib/auth";
+import {
+	isWorkPending,
+	subscribeWork,
+	watchMutations,
+} from "../lib/updateWork";
 import { TraktConnect } from "./TraktConnect";
+
+let stopWatching = () => {};
 
 afterEach(() => {
 	cleanup();
+	stopWatching();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
@@ -54,13 +63,14 @@ function setup(
 	const cache = new QueryClient({
 		defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
 	});
+	stopWatching = watchMutations(cache);
 	render(
 		<QueryClientProvider client={cache}>
 			<TraktConnect onLinked={linked} />
 		</QueryClientProvider>,
 	);
 	fireEvent.click(screen.getByRole("button", { name: "Link Trakt" }));
-	return { fetch, linked };
+	return { cache, fetch, linked };
 }
 
 async function tick(ms = 0) {
@@ -177,6 +187,48 @@ test("transient error keeps polling and can link", async () => {
 	expect(linked).toHaveBeenCalledOnce();
 	expect(screen.queryByRole("dialog")).toBeNull();
 });
+
+test("blocks update reloads from creation until linked", async () => {
+	const blocked: boolean[] = [];
+	const unsubscribe = subscribeWork(() => blocked.push(isWorkPending()));
+	const { linked } = setup([{ status: "pending" }, { status: "linked" }]);
+	await tick();
+	await tick(2000);
+	await tick(1000);
+	expect(isWorkPending()).toBe(true);
+	expect(blocked).not.toContain(false);
+	await tick(1000);
+	expect(linked).toHaveBeenCalledOnce();
+	expect(isWorkPending()).toBe(false);
+	unsubscribe();
+});
+
+test.each(["cancel", "expiry", "teardown", "session change"])(
+	"an outstanding poll blocks update reloads past %s",
+	async (ending) => {
+		const { cache, fetch } = setup();
+		await tick();
+		let answer!: (response: Response) => void;
+		fetch.mockImplementationOnce(
+			() =>
+				new Promise<Response>((resolve) => {
+					answer = resolve;
+				}),
+		);
+		await tick(2000);
+		if (ending === "cancel")
+			fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+		else if (ending === "expiry") await tick(10000);
+		else {
+			if (ending === "session change") await setConfirmedSession(cache, null);
+			cleanup();
+		}
+		expect(isWorkPending()).toBe(true);
+		answer(new Response(JSON.stringify({ status: "pending", interval: 2 })));
+		await tick();
+		expect(isWorkPending()).toBe(false);
+	},
+);
 
 test("expiry and failed creation both offer restart", async () => {
 	setup();
