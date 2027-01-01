@@ -11,6 +11,7 @@ rail — personalization degrades, it never blocks browsing.
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from itertools import zip_longest
@@ -27,6 +28,7 @@ from tasterr.catalog.service import CatalogService
 from tasterr.clients.errors import UpstreamError
 from tasterr.clients.jellyfin import JellyfinClient
 from tasterr.db.models import User
+from tasterr.home_timings import HomeTimings
 from tasterr.recommend.service import TasteService
 from tasterr.runtime_settings import RailType
 
@@ -57,10 +59,14 @@ class RailContext:
     resume_cache: Cache = field(default_factory=Cache, repr=False)
     disabled_rail_types: frozenset[RailType] = frozenset()
     catalog_succeeded: bool = False
+    timings: HomeTimings | None = None  # only a Home request with timings enabled
 
     @property
     def discovery_filter(self) -> DiscoveryFilter | None:
         return self.catalog.discovery_filter
+
+    def measure(self, rail_type: RailType) -> AbstractContextManager[None]:
+        return self.timings.measure(rail_type) if self.timings is not None else nullcontext()
 
     def enabled(self, rail_type: RailType) -> bool:
         return rail_type not in self.disabled_rail_types

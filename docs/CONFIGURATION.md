@@ -59,6 +59,7 @@ empty volume. Keep the existing `.env` rather than replacing it with placeholder
 | `STATIC_DIR` | No | `static` | Compiled SPA directory. The image sets `/app/static`. |
 | `TASTERR_HOST` | No | `0.0.0.0` | Uvicorn bind address. |
 | `TASTERR_PORT` | No | `8000` | Uvicorn container port and healthcheck target. |
+| `TASTERR_HOME_TIMINGS` | No | `false` | Log [Home timings](#home-timings) locally for troubleshooting. Read at startup. Invalid booleans prevent startup. |
 | `TASTERR_FORWARDED_ALLOW_IPS` | No | `127.0.0.1` | Comma-separated direct proxy-peer IP addresses or CIDRs allowed to supply forwarded client/scheme headers. |
 | `TASTERR_PLEX_MAX_CONNECTION_PROBES` | No | `6` | Maximum unauthenticated Plex identity probes per advertised server resource. Accepts 3–12. Up to four resources are probed concurrently, so raising it can increase aggregate bounded discovery traffic. |
 | `TASTERR_PLEX_ROUTE` | No | unset | Override and lock the [household Plex route](#preferred-plex-connection). Copy a verified ID from Settings > Connections. Empty or whitespace-only values count as unset. Any other value must contain exactly 64 lowercase hexadecimal characters or startup fails. |
@@ -538,6 +539,37 @@ microphone permissions. The referrer policy preserves the origin identity requir
 by YouTube trailers without disclosing household paths or search queries. HSTS is
 emitted only for effective HTTPS requests from a trusted proxy. The proxy may add the
 same headers as defense-in-depth but must not weaken them.
+
+### Home timings
+
+To investigate a slow launch, set `TASTERR_HOME_TIMINGS=true` in the server
+environment and restart Tasterr. With Compose, edit the service's environment
+file and run `docker compose up -d --force-recreate tasterr`. Open Home, then
+look for `home_timings` in the server logs (`docker compose logs tasterr`).
+The switch is off by default and has no Settings control.
+
+Each `GET /api/v1/home` request, including rejected or interrupted requests,
+produces one line like this. Values are rounded milliseconds.
+
+```text
+home_timings total_ms=475 setup_ms=12 catalog_ms=86 continue_ms=140 my_list_ms=51 recommended_ms=216 more_like_ms=49 unexpected_ms=91 hero_ms=31
+```
+
+- `total_ms` measures the server request, including work outside the listed
+  stages. It excludes the earlier session request, network travel to the
+  device, rendering and subsequent badge requests.
+- `setup_ms` includes authentication and preparation before building the feed.
+- `catalog_ms` is the longest initial fetch among Trending, Popular Movies,
+  Popular TV and Recent Releases.
+- `continue_ms`, `my_list_ms`, `recommended_ms`, `more_like_ms` and
+  `unexpected_ms` measure the corresponding rows. `hero_ms` measures the banner.
+
+Stages overlap, so don't add them together. Zero can indicate a skipped stage
+or a very fast result. The summary contains no account, title, provider or
+error details. Log timestamps can reveal activity and durations may suggest
+which features are in use. Restrict log access and enable timings only briefly.
+Remove the variable or set it to `false`, then restart or recreate as above.
+Existing entries remain subject to your log retention settings.
 
 ## Mixed setups
 

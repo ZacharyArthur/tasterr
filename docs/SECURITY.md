@@ -246,9 +246,11 @@ validated-backup procedure in [CONFIGURATION.md](CONFIGURATION.md#upgrade-and-ro
 
 ### Logging and release evidence
 
-- [ ] Logs and checked-in evidence contain generic outcomes only: no live/internal
-      URLs, household identities, title/viewing data, credentials, session material,
-      upstream bodies, or environment dumps.
+- [ ] Keep checked-in evidence and application logs limited to generic outcomes.
+      The only additional log output allowed is the opt-in `home_timings` summary
+      with the nine fixed durations in [Configuration](CONFIGURATION.md#home-timings).
+      Never include live/internal URLs, household identities, title/viewing data,
+      credentials, session material, upstream bodies or environment dumps.
 - [ ] Failure artifacts and generated reports are ignored by git and manually
       reviewed before any intentional publication.
 - [ ] Release evidence identifies versions, checks, advisory dispositions, and

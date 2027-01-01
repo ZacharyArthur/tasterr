@@ -46,6 +46,8 @@ TitleKey = tuple[MediaType, int]
 
 
 async def build_home(ctx: RailContext) -> HomeFeed:
+    if ctx.timings is not None:
+        ctx.timings.start_composition()
     # Personalized providers yield nothing for a signal-less user, so the feed
     # degrades to the non-personalized set without changing survivor order.
     before_trending, after_trending = personalized_home_providers(ctx)
@@ -79,7 +81,10 @@ async def build_home(ctx: RailContext) -> HomeFeed:
         hero_rails = [
             rail for rail in rails if rail.id not in (RailType.MY_LIST, RailType.CONTINUE_WATCHING)
         ]
-    hero = await _build_hero(ctx, _hero_pool(hero_rails)) if ctx.enabled(RailType.HERO) else []
+    if not ctx.enabled(RailType.HERO):
+        return HomeFeed(rails=rails)
+    with ctx.measure(RailType.HERO):
+        hero = await _build_hero(ctx, _hero_pool(hero_rails))
     return HomeFeed(hero=hero, rails=rails)
 
 
@@ -180,7 +185,8 @@ def _dedupe(items: list[MediaSummary], seen: set[TitleKey]) -> list[MediaSummary
 
 async def _safe_fetch(provider: RailProvider, ctx: RailContext) -> list[MediaSummary]:
     try:
-        items = await provider.fetch(ctx)
+        with ctx.measure(provider.rail_type):
+            items = await provider.fetch(ctx)
     except UpstreamError:
         return []  # one dead source drops its rail, never the whole feed
     # Engine wrappers return [] on failure or absent signals. Only nonempty

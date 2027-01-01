@@ -26,7 +26,7 @@ QUALITY_SHRINK_VOTES = 200.0
 class Candidate:
     key: TitleKey
     record: FeatureRecord
-    available: bool = False  # in-library per media-availability; Unknown → False (no boost)
+    available: bool = False  # One boost for library or selected-service availability.
 
 
 def dot(a: dict[str, float], b: dict[str, float]) -> float:
@@ -60,10 +60,8 @@ def rank(profile: dict[str, float], candidates: list[Candidate], limit: int) -> 
     return _diverse_rank(candidates, base, limit)
 
 
-def rank_exploration(
-    profile: dict[str, float], candidates: list[Candidate], limit: int
-) -> list[Candidate]:
-    """Rank the lowest non-negative similarity quarter by quality and availability."""
+def select_exploration(profile: dict[str, float], candidates: list[Candidate]) -> list[Candidate]:
+    """Select the lowest non-negative similarity quarter before availability lookups."""
     unique = {candidate.key: candidate for candidate in candidates}
     by_similarity = sorted(
         (
@@ -73,7 +71,11 @@ def rank_exploration(
         ),
         key=lambda pair: (pair[0], pair[1].key[0], pair[1].key[1]),
     )
-    fringe = [candidate for _, candidate in by_similarity[: (len(by_similarity) + 3) // 4]]
+    return [candidate for _, candidate in by_similarity[: (len(by_similarity) + 3) // 4]]
+
+
+def rank_exploration(fringe: list[Candidate], limit: int) -> list[Candidate]:
+    """Rank the selected quarter by quality and availability, then diversify."""
     base = {
         id(candidate): BETA_QUALITY
         * quality_prior(candidate.record.vote_average, candidate.record.vote_count)

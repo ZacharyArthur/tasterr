@@ -98,6 +98,7 @@ async def get_home(
             jellyfin_user_id=jellyfin_user_id,
             resume_cache=request.app.state.catalog_cache,
             disabled_rail_types=frozenset(runtime.disabled_rail_types),
+            timings=getattr(request.state, "home_timings", None),
         )
     )
     try:

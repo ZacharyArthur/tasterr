@@ -18,7 +18,9 @@ stack. It combines the TMDB catalog in your household's metadata language with
 optional linked Plex, Seerr, Jellyfin, and Trakt accounts, library state, and
 requests, then learns a separate taste profile for each signed-in user.
 
-The pinned `2.6.0` image adds [preferred Plex connections](docs/releases/v2.6.0.md).
+The pinned `2.6.0` image adds [preferred Plex connections](docs/releases/v2.6.0.md)
+and reduces the work needed to load Home after time away. Operators can enable
+[Home timings](docs/CONFIGURATION.md#home-timings) to investigate slow requests.
 Tasterr learns a working route automatically. Upgrading from v2.5.0 requires no database
 migration or new settings. From older versions, read the
 [v2.4.0 upgrade notes](docs/releases/v2.4.0.md) first. Watched hiding starts on,

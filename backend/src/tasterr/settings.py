@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     tasterr_host: str = "0.0.0.0"
     tasterr_port: int = 8000
     tasterr_forwarded_allow_ips: str = "127.0.0.1"
+    tasterr_home_timings: bool = False
     tasterr_plex_max_connection_probes: int = Field(default=6, ge=3, le=12)
     tasterr_plex_route: PlexRouteId | None = None
     tasterr_watch_history_days: int = Field(default=365, ge=1, le=3650)

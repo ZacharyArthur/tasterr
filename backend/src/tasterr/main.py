@@ -3,7 +3,7 @@
 import asyncio
 import re
 from collections.abc import AsyncGenerator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 from typing import cast
@@ -44,6 +44,7 @@ from tasterr.clients.tenrai import TenraiClient
 from tasterr.clients.tmdb import CatalogNotConfigured
 from tasterr.db.engine import create_engine
 from tasterr.db.migrate import upgrade_to_head
+from tasterr.home_timings import HomeTimings
 from tasterr.plex_routes import PlexRoutes
 from tasterr.settings import Settings, get_settings
 
@@ -178,6 +179,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(UpstreamUnavailable, _catalog_unavailable)
     app.add_exception_handler(UpstreamRejected, _catalog_unavailable)
     app.add_middleware(SpaFallback, static_dir=app_settings.static_dir)
+    if app_settings.tasterr_home_timings:
+        app.add_middleware(HomeTimingSummary)
     return app
 
 
@@ -265,6 +268,26 @@ class SessionCookieSlide:
             await send(message)
 
         await self.app(scope, receive, send_with_refresh)
+
+
+class HomeTimingSummary:
+    """Log one timing summary per Home request, however the request ends."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] != "GET" or scope["path"] != "/api/v1/home":
+            await self.app(scope, receive, send)
+            return
+        timings = HomeTimings()
+        scope.setdefault("state", {})["home_timings"] = timings
+        try:
+            await self.app(scope, receive, send)
+        finally:
+            # A failing log filter or record factory must not mask a request error.
+            with suppress(Exception):
+                timings.log()
 
 
 class SpaFallback:

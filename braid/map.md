@@ -1,4 +1,4 @@
-<!-- braid:map sha=83982b8 date=2027-01-01 -->
+<!-- braid:map sha=4dd7a83 date=2027-01-01 -->
 # Repo map
 
 One-process household discovery SPA: TMDB catalog, optional Plex/Seerr/Jellyfin
@@ -13,6 +13,7 @@ See `docs/ARCHITECTURE.md` and `docs/SECURITY.md` for rationale. PRD/SPEC are fr
 - `backend/src/tasterr/main.py`: migrate, sweep sessions, shared clients/caches, routers and SPA, cancel background tasks on shutdown.
 - `frontend/src/main.tsx` starts production update checks. `App.tsx` gates Login or Shell with Home, Anime, Search, Account, Settings and title overlays.
 - `backend/scripts/dump_openapi.py`: offline schema for generated `frontend/src/lib/api.gen.ts`.
+- `backend/scripts/benchmark_home.py`: offline signed-in Home comparisons across cache ages.
 - `backend/scripts/e2e_server.py` + `frontend/e2e/`: hermetic real-backend browser journeys.
 - `just screenshots` + `frontend/playwright.screenshots.config.ts`: opt-in fake-data documentation captures.
 - `.github/workflows/gate.yml`: check, e2e, container-smoke; `image.yml`: GHCR; `codeql.yml`: analysis.
@@ -26,9 +27,9 @@ See `docs/ARCHITECTURE.md` and `docs/SECURITY.md` for rationale. PRD/SPEC are fr
 | `backend/src/tasterr/clients/` | Outbound HTTP, provider adapters and Plex probe scheduling | `tmdb.py`, `seerr.py`, `plex.py`, `plex_probes.py`, `jellyfin.py`, `trakt.py`, `tenrai.py`, `fribb.py`, `errors.py` |
 | `backend/src/tasterr/catalog/` | Catalog normalization, discovery exclusions, availability, title matching and merged resume | `service.py`, `discovery.py`, `anime_match.py`, `resume.py`, `plex.py`, `jellyfin.py`, `jellyfin_ids.py` |
 | `backend/src/tasterr/rails/` | Providers, Home and additional-rail composition | `registry.py`, `composer.py` |
-| `backend/src/tasterr/recommend/` | Pure taste math, eligible signals, profiles, history mapping and orchestration | `service.py`, `store.py`, `signals.py`, `profile.py`, `seed.py`, `jellyfin_history.py`, `trakt_history.py` |
+| `backend/src/tasterr/recommend/` | Pure taste math, eligible signals, profiles, history mapping and orchestration | `service.py`, `scorer.py`, `store.py`, `signals.py`, `profile.py`, `seed.py`, `jellyfin_history.py`, `trakt_history.py` |
 | `backend/src/tasterr/db/` | ORM, async SQLite, migration and cancellation-safe I/O | `models.py`, `migrate.py`, `io.py`, `alembic/versions/` |
-| `backend/src/tasterr/` | Deployment settings, runtime preferences, per-link Plex state and caches | `settings.py`, `runtime_settings.py`, `plex_routes.py`, `cache.py` |
+| `backend/src/tasterr/` | Deployment settings, runtime preferences, Home timings, per-link Plex state and caches | `settings.py`, `runtime_settings.py`, `home_timings.py`, `plex_routes.py`, `cache.py` |
 | `backend/tests/` | Boundary, API, routing, math, migration, docs, release and Compose contracts | `factories.py`, `test_boundaries.py`, `test_public_config.py`, `test_plex_routes.py`, `test_plex_route_api.py`, `live/` |
 | `frontend/src/routes/` | Member pages, account links, taste sources and admin settings | `Home.tsx`, `Anime.tsx`, `Login.tsx`, `Account.tsx`, `Search.tsx`, `Settings.tsx` |
 | `frontend/src/components/` | Browse UI, update notice and provider connection flows | `DetailModal.tsx`, `RequestButton.tsx`, `UpdateNotice.tsx`, `PlexConnect.tsx`, `PlexRoutes.tsx`, `ConnectSeerr.tsx`, `JellyfinCredentialsForm.tsx`, `TraktConnect.tsx` |
@@ -44,12 +45,15 @@ See `docs/ARCHITECTURE.md` and `docs/SECURITY.md` for rationale. PRD/SPEC are fr
 5. `api/account.py`: prove links, prevent unlinking the last offered usable method, cancel sync before unlink/delete; credentials live encrypted on links. Trakt is link-only; device handles are session-bound and unlink/delete revoke best-effort after local commit.
 
 ### Home and history
+0. `main.py:HomeTimingSummary` optionally times Home using request-local state passed through `RailContext`. See [Home timings](../docs/CONFIGURATION.md#home-timings).
 1. `api/home.py`: resolve session, create catalog/taste services and optional Plex capability from the link, evaluate history triggers.
 2. `api/taste.py:schedule_history`: per-user guard checks links/configuration/source preferences; six-hour attempt throttle, Seerr before Plex/Jellyfin/Trakt.
 3. `recommend/seed.py`: incremental Seerr history; media readers map canonical TMDB facts with bounded windows and success watermarks.
 4. `rails/composer.py`: independent failures, discovery filters, dedupe and hero; personalized providers use `TasteService`. Watched hiding defaults on across discovery; retained disabled-source rows still hide titles, Not interested always hides them. TMDB display language is separate from English taste features.
 5. `catalog/resume.py`: merge Plex and Jellyfin resume/next-up by newest activity, resolve at most 20 TMDB titles, cache per-user for five minutes. Independent source failures; no Trakt resume or durable raw history/progress.
 6. `api/taste.py` orchestrates Trakt's all-time first import (500 unique movies/shows, ten pages per type), activity checks/overlap, and refresh commits even during cancellation. `recommend/trakt_history.py` folds canonical latest-watch facts; `auth/trakt.py` models device attempts/encrypted credentials. `recommend/profile.py` uses each title's newest enabled-source watch once.
+
+7. `recommend/service.py` overlaps independent reads within My List and recommendation sources. `scorer.py:select_exploration` chooses the quarter before scoring lookups.
 
 ### Plex connections
 1. `Settings.tsx` renders `PlexRoutes.tsx`. `lib/admin.ts` coordinates tests, saves and status reads with `api/admin.py`.

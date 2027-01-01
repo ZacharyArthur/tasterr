@@ -10,14 +10,21 @@ import pytest
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from tests.factories import user_with_links
+from tests.test_cache import FakeTime
+from tests.test_catalog_availability import FakeSeerrClient
 
+import tasterr.cache as cache_mod
+import tasterr.catalog.discovery as discovery_mod
+import tasterr.recommend.scorer as scorer
 import tasterr.recommend.service as service_mod
-from tasterr.catalog.availability import Availability, AvailabilityService
+from tasterr.cache import Cache
+from tasterr.catalog.availability import UNKNOWN, Availability, AvailabilityService
 from tasterr.catalog.discovery import DiscoveryFilter
 from tasterr.catalog.facts import TitleFacts
 from tasterr.catalog.models import MediaDetail, MediaSummary, MediaType, WatchProviders
 from tasterr.catalog.service import CatalogService
 from tasterr.clients.errors import UpstreamUnavailable
+from tasterr.clients.seerr import SeerrClient
 from tasterr.db.engine import create_engine
 from tasterr.db.migrate import upgrade_to_head
 from tasterr.db.models import Profile, utcnow
@@ -122,8 +129,10 @@ class FakeCatalog:
 class FakeAvailability:
     def __init__(self, available: set[TitleKey] | None = None) -> None:
         self.available = available or set()
+        self.batches: list[list[TitleKey]] = []
 
     async def batch(self, items: list[TitleKey]) -> dict[str, Availability]:
+        self.batches.append(items)
         return {
             f"{media}:{tmdb_id}": Availability(
                 status="available" if (media, tmdb_id) in self.available else "not_requested",
@@ -293,18 +302,19 @@ async def test_stale_vector_is_rebuilt_and_persisted(db: AsyncSession) -> None:
 
 
 @pytest.mark.parametrize("household", [False, True])
+@pytest.mark.parametrize("expired", [False, True])
 async def test_personal_only_filter_preserves_existing_availability_boost(
-    db: AsyncSession, household: bool
+    db: AsyncSession, household: bool, expired: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    class Library(FakeAvailability):
-        calls = 0
+    if expired:
+        monkeypatch.setattr(discovery_mod, "VERIFICATION_SECONDS", 0.0)
 
-        async def batch(self, items: list[TitleKey]) -> dict[str, Availability]:
-            self.calls += 1
-            return await super().batch(items)
+    class Library(FakeAvailability):
+        checks: int = 0
 
         async def status(self, media: str, tmdb_id: int) -> Availability:
-            return Availability(status="unknown", known=False)
+            self.checks += 1
+            return UNKNOWN
 
     catalog = FakeCatalog()
     user_id = await _user(db)
@@ -318,7 +328,8 @@ async def test_personal_only_filter_preserves_existing_availability_boost(
     )
     items = await _service(db, catalog, library).recommended_for_you(user_id)
     assert [item.id for item in items] == ([1, 2] if household else [2, 1])
-    assert library.calls == (0 if household else 1)
+    assert library.batches == ([] if household else [[("movie", 1), ("movie", 2)]])
+    assert library.checks == (2 if household and not expired else 0)
 
 
 async def test_wrong_region_vector_is_rebuilt_lazily(db: AsyncSession) -> None:
@@ -482,6 +493,22 @@ async def test_unexpected_picks_caps_before_vector_work(
     assert len(items) == 2
     assert len(catalog.facts_calls) == 5
     assert catalog.discover_calls == []
+
+
+async def test_exploration_checks_only_the_first_38_of_150_and_ranks_them_once(
+    db: AsyncSession,
+) -> None:
+    user_id = await _user(db)
+    await store.save_profile(db, user_id, {"genre:drama": 1.0})
+    catalog = FakeCatalog()
+    catalog.trending_items = [_summary(i) for i in range(150, 0, -1)]
+    library = FakeAvailability({("movie", 38), ("movie", 39)})
+
+    items = await _service(db, catalog, library).unexpected_picks(user_id)
+
+    assert len(catalog.facts_calls) == 150
+    assert library.batches == [[("movie", i) for i in range(1, 39)]]
+    assert [item.id for item in items] == [38, *range(1, 20)]
 
 
 async def test_unexpected_picks_without_profile_does_no_catalog_work(db: AsyncSession) -> None:
@@ -681,6 +708,140 @@ async def test_selected_service_candidate_gets_the_same_single_boost(db: AsyncSe
     availability = FakeAvailability(available={("movie", 3)})
     both = await _service(db, catalog, availability).recommended_for_you(user_id)
     assert next(item.id for item in both) == 3
+
+
+@pytest.mark.parametrize("rail", ["recommended", "more-like", "unexpected", "household"])
+async def test_scoring_skips_only_active_region_service_hits(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, rail: str
+) -> None:
+    class RegionalCatalog(FakeCatalog):
+        async def title_facts(self, media: MediaType, tmdb_id: int) -> TitleFacts:
+            facts = await super().title_facts(media, tmdb_id)
+            if tmdb_id == 2:
+                facts.watch_region = ""
+            if tmdb_id == 3:
+                facts.watch_region = "GB"
+            return facts
+
+    class Library(FakeAvailability):
+        async def batch(self, items: list[TitleKey]) -> dict[str, Availability]:
+            statuses = await super().batch(items)
+            statuses["movie:4"] = UNKNOWN
+            return statuses
+
+    scores: dict[TitleKey, float] = {}
+    original = scorer._diverse_rank  # pyright: ignore[reportPrivateUsage]
+
+    def record(
+        candidates: list[scorer.Candidate], base: dict[int, float], limit: int
+    ) -> list[scorer.Candidate]:
+        scores.update((candidate.key, base[id(candidate)]) for candidate in candidates)
+        return original(candidates, base, limit)
+
+    monkeypatch.setattr(scorer, "_diverse_rank", record)
+    user_id = await _user(db)
+    profile = {"genre:drama": 1.0}
+    await store.record_signal(db, user_id, "movie", 99, "request")
+    await store.save_profile(db, user_id, profile)
+    catalog = RegionalCatalog()
+    catalog.selected_service_ids = (8,)
+    catalog.providers_by_title = {("movie", i): [8] for i in (1, 2, 3)}
+    items = [_summary(i) for i in (4, 1, 3, 2)]
+    catalog.details[("movie", 99)] = _detail(99, items)
+    library = Library({("movie", 1), ("movie", 2)})
+    taste = _service(db, catalog, library)
+    if rail == "recommended":
+        await taste.recommended_for_you(user_id)
+    elif rail == "more-like":
+        await taste.more_like(user_id)
+    elif rail == "unexpected":
+        catalog.trending_items = items + [_summary(i) for i in range(5, 17)]
+        await taste.unexpected_picks(user_id)
+    else:
+        bob = await user_with_links(db, seerr_user_id=2, display_name="bob", auth_type="plex")
+        await db.flush()
+        await store.save_profile(db, bob.id, profile)
+        await taste.household_blend([user_id, bob.id])
+
+    expected = (2, 3, 4) if rail == "unexpected" else (4, 3, 2)
+    assert library.batches == [[("movie", i) for i in expected]]
+    similarity = 0.0 if rail == "unexpected" else 1.0
+    base = similarity + 0.15 * (0.7 * (1000 / 1200))
+    assert scores == {
+        ("movie", 1): base + 0.1,
+        ("movie", 2): base + 0.1,
+        ("movie", 3): base,
+        ("movie", 4): base,
+    }
+
+
+async def test_exploration_verifies_even_service_hits_and_titles_outside_the_quarter(
+    db: AsyncSession,
+) -> None:
+    class Library(FakeAvailability):
+        active = 0
+        peak = 0
+
+        async def status(self, media: MediaType, tmdb_id: int) -> Availability:
+            checked.append((media, tmdb_id))
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+            await asyncio.sleep(0)
+            self.active -= 1
+            if tmdb_id == 1:
+                return Availability(status="available", known=True, regular_status="available")
+            return UNKNOWN
+
+    checked: list[TitleKey] = []
+    user_id = await _user(db)
+    await store.save_profile(db, user_id, {"genre:drama": 1.0})
+    catalog = FakeCatalog()
+    catalog.selected_service_ids = (8,)
+    catalog.providers_by_title = {("movie", i): [8] for i in range(1, 11)}
+    catalog.providers_by_title[("movie", 2)] = [8, 9]
+    catalog.trending_items = [_summary(i) for i in range(1, 11)]
+    library = Library()
+    catalog.discovery_filter = DiscoveryFilter(
+        cast("CatalogService", catalog), cast("AvailabilityService", library), True, [9]
+    )
+
+    items = await _service(db, catalog, library).unexpected_picks(user_id)
+
+    assert discovery_mod.VERIFICATION_SECONDS == 5.0
+    assert library.peak == 8
+    assert sorted(checked) == [("movie", i) for i in range(1, 11)]
+    assert library.batches == []
+    assert [item.id for item in items] == [3, 4]
+
+
+async def test_skipped_scoring_read_leaves_badge_cold_and_obeys_normal_freshness(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = FakeTime()
+    monkeypatch.setattr(cache_mod, "time", clock)
+    user_id = await _user(db)
+    await store.save_profile(db, user_id, {"genre:drama": 1.0})
+    catalog = FakeCatalog()
+    catalog.selected_service_ids = (8,)
+    catalog.providers_by_title[("movie", 1)] = [8]
+    catalog.trending_items = [_summary(1)]
+    seerr = FakeSeerrClient()
+    seerr.code = 2
+    availability = AvailabilityService(cast("SeerrClient", seerr), Cache())
+    taste = TasteService(db, cast("CatalogService", catalog), availability)
+
+    items = await taste.recommended_for_you(user_id)
+    assert items == catalog.trending_items
+    assert seerr.calls == 0
+    keys: list[TitleKey] = [(item.media_type, item.id) for item in items]
+    assert (await availability.batch(keys))["movie:1"].status == "pending"
+    seerr.fail_ids.add(1)
+    clock.now += 59
+    assert (await availability.batch(keys))["movie:1"].status == "pending"
+    assert seerr.calls == 1
+    clock.now += 1
+    assert (await availability.batch(keys))["movie:1"] == UNKNOWN
+    assert seerr.calls == 2
 
 
 async def test_two_users_with_different_taste_get_different_recommendations(
