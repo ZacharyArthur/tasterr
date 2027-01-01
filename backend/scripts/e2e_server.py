@@ -13,8 +13,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC
 from math import ceil
-from os import environ
+from os import environ, utime
 from pathlib import Path
+from shutil import copytree
 from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 
@@ -37,6 +38,7 @@ HOST = "127.0.0.1"
 PORT = int(environ.get("TASTERR_E2E_PORT", "8765"))
 ORIGIN = f"http://{HOST}:{PORT}"
 FIXTURE_PREFIX = "/api/_e2e"
+DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 TMDB_BASE = f"{ORIGIN}{FIXTURE_PREFIX}/tmdb/3"
 SEERR_BASE = f"{ORIGIN}{FIXTURE_PREFIX}/seerr"
 E2E_EMAIL = "viewer@example.invalid"
@@ -448,7 +450,7 @@ def build_fixture_router() -> APIRouter:
 @contextmanager
 def e2e_harness(static_dir: Path | None = None) -> Generator[E2EHarness]:
     """Build the normal app around disposable state, then remove all state."""
-    compiled_spa = static_dir or Path(__file__).resolve().parents[2] / "frontend" / "dist"
+    compiled_spa = static_dir or DIST
     original_tmdb_base = tmdb.BASE
     original_trakt_auth, original_trakt_api = trakt.AUTH_BASE, trakt.API_BASE
     original_tenrai_base, original_fribb_base = tenrai.BASE, fribb.BASE
@@ -480,7 +482,19 @@ def e2e_harness(static_dir: Path | None = None) -> Generator[E2EHarness]:
 
 
 def main() -> None:
-    with e2e_harness() as harness:
+    if not (DIST / "index.html").is_file():
+        raise SystemExit("Frontend build missing. Run 'just e2e' to build and test the app.")
+    with TemporaryDirectory() as temp, e2e_harness(copytree(DIST, Path(temp) / "app")) as harness:
+        index = harness.settings.static_dir / "index.html"
+        current = index.read_bytes()
+
+        @harness.app.post(f"{FIXTURE_PREFIX}/shell")
+        async def _switch_shell(previous: bool) -> None:
+            # Age the disposable page so Chromium can reuse it heuristically without no-cache.
+            index.write_bytes(b"<title>Previous build</title>" if previous else current)
+            if previous:
+                utime(index, (1_700_000_000, 1_700_000_000))
+
         uvicorn.run(harness.app, host=HOST, port=PORT, log_level="warning")
 
 

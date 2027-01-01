@@ -501,6 +501,18 @@ or narrow network CIDR. A correct trusted `X-Forwarded-Proto: https` makes sessi
 cookies `Secure` and enables the application HSTS header; forwarding headers from
 any untrusted peer are ignored.
 
+Configure proxies and tunnels to respect the origin's `Cache-Control` headers.
+HTML pages, including direct visits to `/settings`, use `no-cache` so browsers
+revalidate them. Only hash-named JavaScript and CSS bundles under `/assets/`
+get a one-year immutable lifetime. Missing bundles and unavailable HTML
+return a JSON 404 with `no-store`. Avoid blanket cache lifetimes even under
+`/assets/`.
+
+For Cloudflare Tunnel, set [Browser Cache TTL](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/set-browser-ttl/)
+to **Respect Existing Headers**. Check that Cache Rules do not override the
+origin's policy for HTML. If a rule cached the previous interface, correct the
+rule and purge the affected page URLs before reloading.
+
 ## HTTP security and private logs
 
 Tasterr disables Uvicorn request access logs so search query strings are not written
@@ -624,6 +636,11 @@ Keep backups encrypted and access-controlled: they contain identities, taste
 signals, session material, and household viewing behavior.
 
 ## Upgrade and rollback
+
+Reload tabs that were open during an upgrade. If Settings still shows the
+previous interface, reload once to replace HTML cached by an older version.
+**Connections** should show **Plex connection**, **Source** and **Health**
+before you run **Test Plex**.
 
 Plex route selection needs no migration. To roll back this feature, remove
 `TASTERR_PLEX_ROUTE` and restart to unlock the control, save **Automatic**,

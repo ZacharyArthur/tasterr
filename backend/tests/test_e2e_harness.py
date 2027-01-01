@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from scripts import e2e_server
 from scripts.e2e_server import (
     E2E_EMAIL,
     E2E_PASSWORD,
@@ -19,6 +20,14 @@ from scripts.e2e_server import (
 )
 
 from tasterr.clients import fribb, tenrai, tmdb
+
+
+def test_missing_browser_build_explains_how_to_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(e2e_server, "DIST", tmp_path / "missing")
+    with pytest.raises(SystemExit, match="just e2e"):
+        e2e_server.main()
 
 
 def test_harness_is_ready_and_serves_only_invented_upstreams(
