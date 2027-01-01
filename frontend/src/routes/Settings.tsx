@@ -549,7 +549,10 @@ export function Settings() {
 					)}
 				</SettingsSection>
 
-				<div className="sticky bottom-0 flex items-center gap-4 border-t border-app-border bg-app-bg/95 py-4 backdrop-blur">
+				<div
+					data-sticky-actions
+					className="sticky bottom-0 flex items-center gap-4 border-t border-app-border bg-app-bg/95 py-4 backdrop-blur"
+				>
 					<button
 						type="submit"
 						disabled={pending}

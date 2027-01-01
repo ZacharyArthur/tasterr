@@ -38,7 +38,7 @@ export function Rail({ rail }: { rail: RailData }) {
 			</h2>
 			<div
 				data-rail-scroller
-				className="flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-3 sm:px-8"
+				className="flex snap-x snap-mandatory scroll-px-4 gap-4 overflow-x-auto px-4 pb-3 sm:scroll-px-8 sm:px-8"
 			>
 				{rail.items.map((item) => (
 					<div key={`${item.media_type}-${item.id}`} className="snap-start">

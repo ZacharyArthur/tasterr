@@ -7,11 +7,13 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { flushSync } from "react-dom";
 import {
 	ApiError,
 	type PinCreateResponse,
 	type PinPollResponse,
 } from "../lib/api";
+import { holdWork, trackWork } from "../lib/updateWork";
 
 export type PlexPoll = Pick<PinPollResponse, "status"> &
 	Partial<Pick<PinPollResponse, "user">>;
@@ -161,7 +163,10 @@ export function PlexConnect({
 		mutationFn: createPin,
 		onSuccess: (created) => {
 			setPlexError(null);
-			setPin({ pinId: created.pin_id, authUrl: created.auth_url });
+			// Commit now so the attempt's hold starts before this mutation settles.
+			flushSync(() =>
+				setPin({ pinId: created.pin_id, authUrl: created.auth_url }),
+			);
 			navigateApprovalWindow(created.auth_url);
 		},
 		onError: () => {
@@ -171,9 +176,13 @@ export function PlexConnect({
 		},
 	});
 
+	useEffect(() => {
+		if (pin !== null) return holdWork();
+	}, [pin]);
+
 	const poll = useQuery({
 		queryKey: ["auth", "plex-pin", label, pin?.pinId],
-		queryFn: () => pollPin(pin?.pinId ?? ""),
+		queryFn: () => trackWork(pollPin(pin?.pinId ?? "")),
 		enabled: pin !== null,
 		retry: false,
 		refetchInterval: (query) =>

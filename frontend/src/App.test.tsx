@@ -9,10 +9,12 @@ import {
 import { MemoryRouter } from "react-router";
 import { afterEach, expect, test, vi } from "vitest";
 import { App } from "./App";
+import { setUpdateAvailable } from "./components/UpdateNotice";
 import { setConfirmedSession } from "./lib/auth";
 
 afterEach(() => {
 	cleanup();
+	setUpdateAvailable(false);
 	vi.restoreAllMocks();
 	vi.unstubAllGlobals();
 });
@@ -181,6 +183,27 @@ test("authenticated shell applies only bounded appearance attributes", async () 
 	expect(shell?.getAttribute("data-theme")).toBe("light");
 	expect(shell?.getAttribute("data-accent")).toBe("azure");
 	expect(localStorage.length).toBe(0);
+});
+
+test("one update notice survives loading, backend failure and sign-in", async () => {
+	const session = deferred<Response>();
+	vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+		String(input) === "/api/v1/auth/me" ? session.promise : jsonResponse(RAILS),
+	);
+	setUpdateAvailable(true);
+	const client = renderApp();
+	const reload = () => screen.getByRole("button", { name: "Reload now" });
+	expect(screen.getByText("Loading…")).toBeTruthy();
+	expect(reload()).toBeTruthy();
+	session.resolve(jsonResponse({}, 503));
+	await screen.findByText("Backend unreachable");
+	expect(reload()).toBeTruthy();
+	await setConfirmedSession(client, null);
+	await screen.findByRole("button", { name: "Continue with Plex" });
+	expect(reload()).toBeTruthy();
+	await setConfirmedSession(client, USER);
+	await screen.findByText("Sign out");
+	expect(reload().closest("#shell-background header")).toBeTruthy();
 });
 
 test("unauthenticated visitors see the login screen only", async () => {

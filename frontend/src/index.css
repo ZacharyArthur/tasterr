@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* Let focused content move down with the expanding sticky header. */
+html:has([data-update-notice]) {
+	overflow-anchor: none;
+}
+
 :root,
 [data-theme="dark"] {
 	--app-bg: #0a0a0a;

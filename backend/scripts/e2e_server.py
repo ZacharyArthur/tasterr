@@ -15,7 +15,7 @@ from datetime import UTC
 from math import ceil
 from os import environ, utime
 from pathlib import Path
-from shutil import copytree
+from shutil import copyfile, copytree
 from tempfile import TemporaryDirectory
 from typing import Annotated, Literal
 
@@ -25,12 +25,13 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, SecretStr
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.types import Receive, Scope, Send
 
 from tasterr.auth.deps import AuthedSession, get_db, require_session
 from tasterr.clients import fribb, tenrai, tmdb, trakt
 from tasterr.clients.seerr import SeerrPermission
 from tasterr.db.models import LinkedAccount, User, utcnow
-from tasterr.main import create_app
+from tasterr.main import HASHED_BUNDLE, SpaFallback, create_app
 from tasterr.recommend.store import record_signal
 from tasterr.settings import Settings
 
@@ -495,7 +496,34 @@ def main() -> None:
             if previous:
                 utime(index, (1_700_000_000, 1_700_000_000))
 
-        uvicorn.run(harness.app, host=HOST, port=PORT, log_level="warning")
+        # Serve a runnable older Home while /index.html already reports the new build.
+        old_root = Path(temp) / "previous"
+        old_root.mkdir()
+        older = current
+        for asset in (index.parent / "assets").iterdir():
+            if HASHED_BUNDLE.fullmatch(f"assets/{asset.name}") and asset.name.encode() in current:
+                alias = asset.with_name(f"index-old00001{asset.suffix}")
+                copyfile(asset, alias)
+                older = older.replace(asset.name.encode(), alias.name.encode())
+        (old_root / "index.html").write_bytes(older)
+        old_home = SpaFallback(harness.app, old_root)
+        mode = "current"
+
+        @harness.app.post(f"{FIXTURE_PREFIX}/upgrade")
+        async def _upgrade(home: Literal["once", "always", "current"]) -> None:
+            nonlocal mode
+            mode = home
+
+        async def serve(scope: Scope, receive: Receive, send: Send) -> None:
+            nonlocal mode
+            if scope["type"] == "http" and scope["path"] == "/" and mode != "current":
+                if mode == "once":
+                    mode = "current"
+                await old_home(scope, receive, send)
+                return
+            await harness.app(scope, receive, send)
+
+        uvicorn.run(serve, host=HOST, port=PORT, log_level="warning")
 
 
 if __name__ == "__main__":

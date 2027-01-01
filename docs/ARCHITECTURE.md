@@ -40,6 +40,12 @@ flowchart LR
 
 ## Browser and catalog flow
 
+In production the browser checks the deployed frontend independently of
+session and catalog queries. It compares the running entry script and
+stylesheet paths with a bounded, cache-bypassing read of `/index.html` at
+launch and on return. Only an untouched fresh launch may reload automatically.
+Active pages retain their work and offer a manual reload.
+
 The SPA uses same-origin JSON endpoints through TanStack Query. A home request asks
 the rail composer for enabled providers. Catalog services normalize typed TMDB wire
 models into secret-free summaries/details; the composer fans out independent reads,

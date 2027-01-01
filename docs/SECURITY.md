@@ -195,6 +195,9 @@ relevant checklists below (enforced via `openspec/config.yaml` rules).
       client-side from data.
 - [ ] No tokens or secrets in `localStorage`/`sessionStorage`; the session lives in the
       HttpOnly cookie the JS can't read.
+- [ ] Update checks read only same-origin `/index.html` without a referrer or
+      redirects. Treat the bounded response as text, never loading resources
+      or inserting markup. Store only a per-tab reload flag in `sessionStorage`.
 - [ ] Browser tests use invented local fixtures, make no live request, and retain no
       trace containing placeholder credentials; failure artifacts are reviewed before publish.
 - [ ] API, SPA, static, fallback, and error responses retain the fixed CSP/frame,

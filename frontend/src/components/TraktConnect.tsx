@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
 	ApiError,
 	createTraktDevice,
@@ -7,6 +8,7 @@ import {
 	type TraktDeviceResponse,
 } from "../lib/api";
 import { captureSession, isSessionCurrent } from "../lib/auth";
+import { holdWork, trackWork } from "../lib/updateWork";
 import { AccountDialog } from "./AccountDialog";
 
 export function TraktConnect({ onLinked }: { onLinked: () => void }) {
@@ -27,7 +29,8 @@ export function TraktConnect({ onLinked }: { onLinked: () => void }) {
 				started === attempt.current &&
 				isSessionCurrent(cache, epoch)
 			)
-				setDevice(created);
+				// Commit now so the attempt's hold starts before this mutation settles.
+				flushSync(() => setDevice(created));
 		},
 		onError: (_error, started, epoch) => {
 			if (
@@ -57,6 +60,7 @@ export function TraktConnect({ onLinked }: { onLinked: () => void }) {
 	}
 	useEffect(() => {
 		if (!device) return;
+		const release = holdWork();
 		const epoch = captureSession(cache);
 		const handle = device.handle;
 		let interval = device.interval;
@@ -67,6 +71,7 @@ export function TraktConnect({ onLinked }: { onLinked: () => void }) {
 			active = false;
 			clearTimeout(timer);
 			clearTimeout(expiry);
+			release();
 			setMessage(text);
 			setRestart(true);
 		}
@@ -77,7 +82,7 @@ export function TraktConnect({ onLinked }: { onLinked: () => void }) {
 		async function poll() {
 			if (!active || !isSessionCurrent(cache, epoch)) return;
 			try {
-				const result = await pollTraktDevice(handle);
+				const result = await trackWork(pollTraktDevice(handle));
 				if (!active || !isSessionCurrent(cache, epoch)) return;
 				if (result.status === "linked") {
 					active = false;
@@ -121,6 +126,7 @@ export function TraktConnect({ onLinked }: { onLinked: () => void }) {
 			active = false;
 			clearTimeout(timer);
 			clearTimeout(expiry);
+			release();
 		};
 	}, [cache, device]);
 	return (

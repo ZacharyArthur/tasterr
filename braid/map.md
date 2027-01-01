@@ -1,4 +1,4 @@
-<!-- braid:map sha=c61a322 date=2026-12-30 -->
+<!-- braid:map sha=83982b8 date=2027-01-01 -->
 # Repo map
 
 One-process household discovery SPA: TMDB catalog, optional Plex/Seerr/Jellyfin
@@ -11,7 +11,7 @@ See `docs/ARCHITECTURE.md` and `docs/SECURITY.md` for rationale. PRD/SPEC are fr
 ## Entry points
 - `backend/src/tasterr/__main__.py`: uvicorn with the `create_app` factory (image CMD).
 - `backend/src/tasterr/main.py`: migrate, sweep sessions, shared clients/caches, routers and SPA, cancel background tasks on shutdown.
-- `frontend/src/main.tsx` → `App.tsx` gates Login or Shell with Home, Anime, Search, Account, Settings and title overlays.
+- `frontend/src/main.tsx` starts production update checks. `App.tsx` gates Login or Shell with Home, Anime, Search, Account, Settings and title overlays.
 - `backend/scripts/dump_openapi.py`: offline schema for generated `frontend/src/lib/api.gen.ts`.
 - `backend/scripts/e2e_server.py` + `frontend/e2e/`: hermetic real-backend browser journeys.
 - `just screenshots` + `frontend/playwright.screenshots.config.ts`: opt-in fake-data documentation captures.
@@ -31,8 +31,8 @@ See `docs/ARCHITECTURE.md` and `docs/SECURITY.md` for rationale. PRD/SPEC are fr
 | `backend/src/tasterr/` | Deployment settings, runtime preferences, per-link Plex state and caches | `settings.py`, `runtime_settings.py`, `plex_routes.py`, `cache.py` |
 | `backend/tests/` | Boundary, API, routing, math, migration, docs, release and Compose contracts | `factories.py`, `test_boundaries.py`, `test_public_config.py`, `test_plex_routes.py`, `test_plex_route_api.py`, `live/` |
 | `frontend/src/routes/` | Member pages, account links, taste sources and admin settings | `Home.tsx`, `Anime.tsx`, `Login.tsx`, `Account.tsx`, `Search.tsx`, `Settings.tsx` |
-| `frontend/src/components/` | Browse UI and provider connection flows | `DetailModal.tsx`, `RequestButton.tsx`, `PlexConnect.tsx`, `PlexRoutes.tsx`, `ConnectSeerr.tsx`, `JellyfinCredentialsForm.tsx`, `TraktConnect.tsx` |
-| `frontend/src/lib/` | Fetch contracts, session epochs and TanStack Query hooks | `api.ts`, `api.gen.ts`, `auth.ts`, `admin.ts`, `browse.ts`, `taste.ts` |
+| `frontend/src/components/` | Browse UI, update notice and provider connection flows | `DetailModal.tsx`, `RequestButton.tsx`, `UpdateNotice.tsx`, `PlexConnect.tsx`, `PlexRoutes.tsx`, `ConnectSeerr.tsx`, `JellyfinCredentialsForm.tsx`, `TraktConnect.tsx` |
+| `frontend/src/lib/` | Fetch contracts, session epochs, TanStack Query hooks, frontend update checks and reload protection | `api.ts`, `api.gen.ts`, `auth.ts`, `admin.ts`, `browse.ts`, `taste.ts`, `frontendUpdates.ts`, `shellProbe.ts`, `updateWork.ts` |
 | `openspec/` | Living requirements and archived changes | `specs/`, `changes/archive/`, `config.yaml` |
 
 ## Key flows
