@@ -312,6 +312,8 @@ def test_dockerfile_and_smoke_are_fail_closed() -> None:
     assert "COPY .env" not in dockerfile
     assert "COPY backend/scripts" not in dockerfile
     assert "COPY LICENSE /usr/share/licenses/tasterr/LICENSE" in dockerfile
+    assert "mv static/.vite/license.md /usr/share/licenses/tasterr/frontend.md" in dockerfile
+    assert "tailwindcss/LICENSE /usr/share/licenses/tasterr/tailwindcss.LICENSE" in dockerfile
 
     assert "trap cleanup EXIT INT TERM" in smoke
     assert "export TASTERR_PORT=8000" in smoke
@@ -325,6 +327,8 @@ def test_dockerfile_and_smoke_are_fail_closed() -> None:
     assert "TASTERR_MEDIA_NETWORK" not in smoke
     assert "TASTERR_HTTP_PORT=0" in smoke
     assert "test -f /usr/share/licenses/tasterr/LICENSE" in smoke
+    assert "/usr/share/licenses/tasterr/frontend.md" in smoke
+    assert "/usr/share/licenses/tasterr/tailwindcss.LICENSE" in smoke
     assert "container-smoke-private-query" in smoke
     assert "request query leaked into logs" in smoke
     assert "X-Frame-Options" in smoke

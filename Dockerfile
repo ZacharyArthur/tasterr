@@ -31,8 +31,10 @@ COPY backend/src ./src
 RUN uv sync --frozen --no-dev
 
 COPY --from=frontend /build/dist ./static
+COPY --from=frontend /build/node_modules/tailwindcss/LICENSE /usr/share/licenses/tasterr/tailwindcss.LICENSE
 
-RUN groupadd --system app && useradd --system --gid app app \
+RUN mv static/.vite/license.md /usr/share/licenses/tasterr/frontend.md \
+    && groupadd --system app && useradd --system --gid app app \
     && mkdir /data && chown app:app /data
 USER app
 

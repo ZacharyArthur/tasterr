@@ -5,6 +5,7 @@ Set these variables locally, then run ``just test-live``:
     TASTERR_LIVE_PLEX_OWNER_TOKEN
     TASTERR_LIVE_PLEX_MANAGED_TOKEN
     TASTERR_LIVE_PLEX_SHARED_TOKEN
+    PLEX_SERVER_ID (required for release verification on the same server)
 
 The suite is read-only. It never prints tokens, URLs, account/server identifiers,
 rating keys, titles, timestamps, or raw upstream bodies.
@@ -40,6 +41,7 @@ TOKENS = (
     ("shared", os.environ.get("TASTERR_LIVE_PLEX_SHARED_TOKEN", "")),
 )
 CLIENT_ID = plex_client_identifier("tasterr-live-plex-contracts")
+PINNED_SERVER = os.environ.get("PLEX_SERVER_ID") or None
 HISTORY_DAYS = 365
 GUID_CANDIDATE_MAX = 20
 
@@ -49,19 +51,21 @@ requires_roles = pytest.mark.skipif(
 )
 
 
-@pytest.mark.parametrize("role,token", TOKENS[1:], ids=["managed", "shared"])
-async def test_non_owner_sees_pinned_server_with_owned_false(role: str, token: str) -> None:
-    pinned = os.environ.get("PLEX_SERVER_ID", "")
-    if not pinned or not token:
+@pytest.mark.parametrize("role,token", TOKENS, ids=["owner", "managed", "shared"])
+async def test_pinned_server_ownership_matches_role(role: str, token: str) -> None:
+    if not PINNED_SERVER or not token:
         pytest.skip("PLEX_SERVER_ID and the role's live Plex token must be set")
     async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as http:
         try:
             resources = await PlexAuthClient(http, CLIENT_ID).resources(token)
         except UpstreamError:
             pytest.fail(f"{role} resource membership contract failed", pytrace=False)
-    matching = [resource for resource in resources if resource.client_identifier == pinned]
+    matching = [resource for resource in resources if resource.client_identifier == PINNED_SERVER]
     _require(len(matching) == 1, f"{role} cannot see the pinned server")
-    _require(matching[0].owned is False, f"{role} unexpectedly owns the pinned server")
+    _require(
+        "owned" in matching[0].model_fields_set and matching[0].owned == (role == "owner"),
+        f"{role} did not report the expected ownership of the pinned server",
+    )
 
 
 class _ResourceShape(BaseModel):
@@ -122,7 +126,7 @@ async def _load_states() -> tuple[_RoleState, ...]:
     viewed_after = int((datetime.now(UTC) - timedelta(days=HISTORY_DAYS)).timestamp())
     loaded: list[_RoleState] = []
     async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as http:
-        client = PlexMediaClient(http, CLIENT_ID)
+        client = PlexMediaClient(http, CLIENT_ID, server_id=PINNED_SERVER)
         for role, token in TOKENS:
             try:
                 account = await client.account(token)
@@ -270,8 +274,10 @@ async def test_resources_are_unpaged_and_selection_is_deterministic() -> None:
             first_ids = _resource_ids(first.json())
             second_ids = _resource_ids(second.json())
             _require(first_ids == second_ids, f"{state.role} resources unexpectedly paged")
+            # Production applies the pin before the server limit.
+            eligible = [key for key in first_ids if not PINNED_SERVER or key == PINNED_SERVER]
             _require(
-                state.server.machine_identifier in first_ids[:4],
+                state.server.machine_identifier in eligible[:4],
                 f"{state.role} selected server was outside the bounded deterministic set",
             )
 

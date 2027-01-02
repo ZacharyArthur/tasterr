@@ -95,6 +95,8 @@ if [[ "$uid" == "0" ]]; then
     exit 1
 fi
 docker exec "$container" test -f /usr/share/licenses/tasterr/LICENSE
+docker exec "$container" grep -q '^## react - ' /usr/share/licenses/tasterr/frontend.md
+docker exec "$container" grep -q 'Tailwind Labs' /usr/share/licenses/tasterr/tailwindcss.LICENSE
 docker exec "$container" test -f /data/tasterr.db
 docker exec "$container" python -c \
     "import sqlite3; db = sqlite3.connect('/data/tasterr.db'); db.execute('CREATE TABLE container_smoke (marker TEXT PRIMARY KEY)'); db.execute('INSERT INTO container_smoke VALUES (?)', ('persisted',)); db.commit(); db.close()"

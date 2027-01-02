@@ -257,7 +257,8 @@ validated-backup procedure in [CONFIGURATION.md](CONFIGURATION.md#upgrade-and-ro
 - [ ] Release evidence identifies versions, checks, advisory dispositions, and
       generic exercised/skipped cases without reproducing sensitive command output.
 - [ ] Uvicorn request access logging remains disabled, and every deployment proxy
-      omits or redacts query strings before retaining or exporting access logs.
+      omits or redacts query strings before retaining or exporting access and
+      error logs, including forwarded copies.
 
 ### Public repository and package release
 
@@ -270,23 +271,32 @@ validated-backup procedure in [CONFIGURATION.md](CONFIGURATION.md#upgrade-and-ro
 - [ ] `.env.example`, fixtures, history, staged files, and release notes are reviewed
       for live secrets, URLs, identities, and household data.
 - [ ] Root licensing, package metadata, published image license text, and the public
-      source coordinate agree.
+      source coordinate agree. Verify that the image also includes the bundled
+      JavaScript notices and Tailwind CSS license.
 
 ## Release checklist (before every tag)
 
+For v2.6.0 only, apply the [two documented evidence exceptions](RELEASING.md#v260-evidence-exceptions)
+to alternate Seerr authentication and deployment log verification. Keep
+both recorded as unverified. Redaction and all other checks remain required.
+
 - [ ] `just audit` clean, or findings triaged with reasons in the PR.
 - [ ] Security review pass over the full diff since the last tag.
-- [ ] Live contract tests against the home Seerr instance pass and the tested Seerr
-      version is recorded, or the narrow release-owner exception in
-      [RELEASING.md section 5](RELEASING.md#5-run-live-seerr-plex-jellyfin-and-trakt-contracts) is recorded.
-- [ ] Opt-in Plex contracts pass for every available owner/managed/shared role with
+- [ ] For each integration below, record a fresh automated pass or a qualifying
+      [unchanged-integration exception](RELEASING.md#5-run-live-seerr-plex-jellyfin-and-trakt-contracts).
+      Changed integrations require fresh automation for every mandatory case
+      outside the named exceptions. For v2.6.0 these include Plex and Seerr.
+- [ ] Seerr checks cover enabled authentication, invalid sessions, availability,
+      history and request attribution with verified cleanup. Check disabled
+      media-server login refusals on a disposable instance. Record the tested
+      versions.
+- [ ] Opt-in Plex contracts cover owner, managed and shared roles with
       standard TLS, machine identity, per-row history identity, account-scoped
-      Continue Watching, and TMDB GUID mapping with redacted evidence, or the same
-      narrow release-owner exception is recorded.
-- [ ] Opt-in Jellyfin contracts pass, including disposable-account cleanup,
+      Continue Watching and TMDB GUID mapping. Record the tested server version.
+- [ ] Opt-in Jellyfin contracts cover disposable-account cleanup,
       empty password, lockout, deleted-user 404, shared DeviceId/token logout,
       user policy, played items, and series ids. Record the tested Jellyfin version.
-- [ ] Opt-in Trakt API v2 contracts pass: device flow, required headers/fixed hosts,
+- [ ] Opt-in Trakt API v2 contracts cover device flow, required headers/fixed hosts,
       settings identity, activities, bounded history, pagination/date narrowing
       where data exists, refresh and revoke. The 420 community-app limit remains
       unit-tested because it cannot safely be induced live.

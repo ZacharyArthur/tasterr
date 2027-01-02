@@ -806,32 +806,23 @@ image-only rollback across migration `0006` is unsupported.
 
 ## Live contract verification
 
-On 2026-10-04, operator testing used Seerr **3.5.0**. Default requests and
-request destination selection worked after valid root folders were configured in
-Seerr. This was manual verification; the automated live suite was not rerun on
-3.5.0. The earlier automated Seerr 3.3.0 baseline remains historical evidence.
-
-Live Plex/Seerr/Jellyfin/Trakt contracts are opt-in and excluded from `just check` and CI. Put the
-`TASTERR_LIVE_*` values named at the top of `backend/tests/live/` in a temporary file
-outside the repository, restrict that file to the current user, load it only into
-the devcontainer shell, and run `just test-live`. Owner, managed, and shared Plex
-tokens are supplied as `TASTERR_LIVE_PLEX_OWNER_TOKEN`,
-`TASTERR_LIVE_PLEX_MANAGED_TOKEN`, and `TASTERR_LIVE_PLEX_SHARED_TOKEN`. All three
-are required for the original Plex suite; if any is unavailable, those cases skip
-and the release record must state that generically. The pinned-membership cases
-also require `PLEX_SERVER_ID` and independently check each available managed/shared
-token sees that server with `owned: false`, without probing PMS.
-
-```console
-chmod 600 /tmp/tasterr-live.env
-npx @devcontainers/cli exec --workspace-folder . bash -lc 'set -a; . /tmp/tasterr-live.env; set +a; just test-live'
-```
+Live Plex, Seerr, Jellyfin and Trakt contracts are opt-in and excluded from
+`just check` and CI. Follow [the two-phase release procedure](RELEASING.md#5-run-live-seerr-plex-jellyfin-and-trakt-contracts)
+for temporary secret files, enabled login checks, disposable Seerr refusal
+checks and cleanup. For Plex, supply `TASTERR_LIVE_PLEX_OWNER_TOKEN`,
+`TASTERR_LIVE_PLEX_MANAGED_TOKEN`, `TASTERR_LIVE_PLEX_SHARED_TOKEN` and
+`PLEX_SERVER_ID` so all three accounts use the same server. A missing
+token or pin leaves required release coverage incomplete.
 
 Never put live values in `.env.example`, the repository, command output, test
-fixtures, or evidence. Record only versions and generic exercised/skipped/pass/fail
-results. Every v2.6 release candidate must pass these live contracts and the full
-release gate before tagging, or record the narrow release-owner exception in
-[RELEASING.md section 5](RELEASING.md#5-run-live-seerr-plex-jellyfin-and-trakt-contracts).
+fixtures, or evidence. Record only versions and generic outcomes.
+Every v2.6 release candidate requires the full release gate, including
+live evidence for Plex, Seerr, Jellyfin and Trakt before tagging.
+For v2.6.0, Plex and Seerr require fresh automation. For this release only, the owner
+[deferred specific evidence](RELEASING.md#v260-evidence-exceptions) for
+alternate Seerr sign-in modes and deployment log verification. Operators
+must still redact or omit query strings. The unchanged-integration exception
+can apply individually to Jellyfin and Trakt under the release procedure.
 
 Jellyfin contracts require `TASTERR_LIVE_JELLYFIN_URL`,
 `TASTERR_LIVE_JELLYFIN_API_KEY`, and explicit permission via
@@ -839,10 +830,7 @@ Jellyfin contracts require `TASTERR_LIVE_JELLYFIN_URL`,
 users, including an empty-password account and one deliberately locked out.
 `TASTERR_LIVE_JELLYFIN_USER_ID` names a user with played movies/episodes for read
 contracts. Seerr's Jellyfin login case uses `TASTERR_LIVE_JELLYFIN_USERNAME` and
-`TASTERR_LIVE_JELLYFIN_PASSWORD`. Test disabled media-server logins on a disposable
-Seerr configuration with `TASTERR_LIVE_JELLYFIN_LOGIN_DISABLED=true` or
-`TASTERR_LIVE_PLEX_LOGIN_DISABLED=true`. Record tested versions and status codes
-only, verify account cleanup, and remove the temporary secret file afterward.
+`TASTERR_LIVE_JELLYFIN_PASSWORD`. Verify account cleanup after testing.
 
 The destination persistence contract additionally accepts
 `TASTERR_LIVE_REQUEST_4K_TMDB_ID`, a disposable movie whose 4K variant is not

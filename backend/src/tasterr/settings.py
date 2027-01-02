@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     itself unconfigured) rather than crash before an admin can see /health.
     """
 
-    model_config = SettingsConfigDict(extra="ignore")
+    model_config = SettingsConfigDict(extra="ignore", hide_input_in_errors=True)
 
     tmdb_api_key: SecretStr | None = None
     seerr_internal_url: str | None = None

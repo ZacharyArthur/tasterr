@@ -5,6 +5,7 @@ entries when they ship.
 
 | Item | Why deferred | Lands with |
 |---|---|---|
+| Disposable live integration tests | Alternate Seerr login modes and seeded Jellyfin history are difficult to reproduce on a household server. A local stack cannot replace real Plex roles, Trakt device approval or deployment log checks. | Reassess the [v2.6.0 exceptions](releases/v2.6.0.md#accepted-exceptions-for-v260-only) before the next stable release. Start with isolated Seerr and Jellyfin instances, synthetic media and accounts, no download clients, and verified teardown using the [Compose smoke test](../scripts/container-smoke.sh) as a guide. |
 | TypeScript 7 compiler upgrade | openapi-typescript 7.13.0 requires TypeScript 5.x; keep the supported single-toolchain setup | Recheck generator compatibility during the next dependency-bump chore |
 | Starlette TestClient → httpx2 migration (currently a deprecation warning under pytest) | Upstream transition, non-failing today | dependency-bump chore |
 | `static_dir` default is a CWD-relative path | Container sets an absolute `STATIC_DIR`; only affects non-container runs, which are not a supported workflow yet | If local uvicorn runs ever become supported |

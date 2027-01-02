@@ -107,6 +107,7 @@ def test_live_trakt_failures_hide_credentials_identities_and_payloads(tmp_path: 
         "async def approved_grant(monkeypatch, fail_first_revoke=False):\n"
         '    monkeypatch.setenv("TASTERR_LIVE_TRAKT_INTERACTIVE", "true")\n'
         "    revoked, attempts = set(), []\n"
+        "    pending = {}\n"
         "    def respond(request):\n"
         "        path = request.url.path\n"
         '        if path == "/oauth/device/code":\n'
@@ -122,11 +123,18 @@ def test_live_trakt_failures_hide_credentials_identities_and_payloads(tmp_path: 
         "            attempts.append(token)\n"
         "            if fail_first_revoke and len(attempts) == 1:\n"
         '                return httpx.Response(503, text=PRIVATE + "upstream-body")\n'
-        "            revoked.add(token)\n"
+        "            if fail_first_revoke:\n"
+        "                revoked.add(token)\n"
+        "            else:\n"
+        "                pending[token] = 7\n"
         "            return httpx.Response(200)\n"
         '        token = request.headers["Authorization"].removeprefix("Bearer ")\n'
         "        if token in revoked:\n"
-        "            return httpx.Response(401)\n"
+        '            return httpx.Response(401 if token == PRIVATE + "new" else 403)\n'
+        "        if token in pending:\n"
+        "            pending[token] -= 1\n"
+        "            if pending[token] == 0:\n"
+        "                revoked.add(token)\n"
         '        return httpx.Response(200, json={"user": {"username": PRIVATE + "name",\n'
         '            "ids": {"uuid": PRIVATE + "uuid"}}})\n'
         "    async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as http:\n"
@@ -141,11 +149,17 @@ def test_live_trakt_failures_hide_credentials_identities_and_payloads(tmp_path: 
         "            except StopAsyncIteration:\n"
         "                pass\n"
         "async def test_rotation_cleanup_revokes_both(monkeypatch):\n"
+        "    delays = []\n"
+        "    async def record_sleep(delay):\n"
+        "        delays.append(delay)\n"
         "    async with approved_grant(monkeypatch) as (live, grant, revoked, attempts):\n"
+        '        monkeypatch.setattr(contracts.asyncio, "sleep", record_sleep)\n'
         "        await contracts.test_refresh_rotation_and_revoke(live, grant)\n"
+        "    assert delays == [1, 2, 4, 8, 10, 10, 10] * 2\n"
         '    assert revoked == {PRIVATE + "old", PRIVATE + "new"}\n'
         '    assert attempts == [PRIVATE + "new", PRIVATE + "old"]\n'
         "async def test_cleanup_continues_after_revoke_failure(monkeypatch):\n"
+        '    monkeypatch.setattr(contracts, "REVOCATION_TIMEOUT_SECONDS", 0.1)\n'
         "    attempts = []\n"
         "    try:\n"
         "        async with approved_grant(monkeypatch, True) as (_, grant, _, attempts):\n"

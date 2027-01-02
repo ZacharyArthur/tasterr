@@ -113,8 +113,9 @@ def test_plex_route_override(clean_env: None, monkeypatch: pytest.MonkeyPatch) -
 @pytest.mark.parametrize("value", ["a" * 63, "A" * 64, "g" * 64, "b" * 64 + " ", "http://plex"])
 def test_invalid_plex_route(clean_env: None, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     monkeypatch.setenv("TASTERR_PLEX_ROUTE", value)
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError, match="tasterr_plex_route") as exc:
         Settings()
+    assert value not in str(exc.value)
     with pytest.raises(ValidationError):
         RuntimeSettings(plex_route=value)
 
