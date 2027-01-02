@@ -1,4 +1,4 @@
-<!-- braid:map sha=4dd7a83 date=2027-01-01 -->
+<!-- braid:map sha=06d8074 date=2027-01-02 -->
 # Repo map
 
 One-process household discovery SPA: TMDB catalog, optional Plex/Seerr/Jellyfin
@@ -45,7 +45,7 @@ See `docs/ARCHITECTURE.md` and `docs/SECURITY.md` for rationale. PRD/SPEC are fr
 5. `api/account.py`: prove links, prevent unlinking the last offered usable method, cancel sync before unlink/delete; credentials live encrypted on links. Trakt is link-only; device handles are session-bound and unlink/delete revoke best-effort after local commit.
 
 ### Home and history
-0. `main.py:HomeTimingSummary` optionally times Home using request-local state passed through `RailContext`. See [Home timings](../docs/CONFIGURATION.md#home-timings).
+0. `main.py:HomeTimingSummary` passes an optional request timer through `RailContext`. Only Continue Watching and Recommended for You bind `home_timings.py:measure_detail` to the current row. The cache refresh owner records resume details. See [Home timings](../docs/CONFIGURATION.md#home-timings).
 1. `api/home.py`: resolve session, create catalog/taste services and optional Plex capability from the link, evaluate history triggers.
 2. `api/taste.py:schedule_history`: per-user guard checks links/configuration/source preferences; six-hour attempt throttle, Seerr before Plex/Jellyfin/Trakt.
 3. `recommend/seed.py`: incremental Seerr history; media readers map canonical TMDB facts with bounded windows and success watermarks.

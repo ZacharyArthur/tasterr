@@ -10,9 +10,11 @@ import re
 import subprocess
 import sys
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from io import StringIO
 from pathlib import Path
 from typing import cast
+from unittest.mock import Mock
 
 import httpx
 import pytest
@@ -53,6 +55,16 @@ NAMES = [
     "more_like_ms",
     "unexpected_ms",
     "hero_ms",
+    "continue_discovery_ms",
+    "continue_verify_ms",
+    "continue_fetch_ms",
+    "continue_metadata_ms",
+    "continue_resolve_ms",
+    "rec_profile_ms",
+    "rec_candidates_ms",
+    "rec_enrich_ms",
+    "rec_availability_ms",
+    "rec_rank_ms",
 ]
 Hook = Callable[[], Awaitable[None]]
 
@@ -103,7 +115,8 @@ class World(FakeCatalog):
         return await super().detail(media, tmdb_id)
 
     async def resume_candidates(self, _token: str) -> list[object]:
-        await self.run("resume")
+        with home_timings.measure_detail("continue_fetch_ms"):
+            await self.run("resume")
         return []
 
     async def my_list(self, _user_id: int) -> list[MediaSummary]:
@@ -111,7 +124,8 @@ class World(FakeCatalog):
         return []
 
     async def recommended_for_you(self, _user_id: int) -> list[MediaSummary]:
-        await self.run("recommended")
+        with home_timings.measure_detail("rec_profile_ms"):
+            await self.run("recommended")
         return []
 
     async def more_like(self, _user_id: int) -> tuple[str, bool, list[MediaSummary]]:
@@ -238,6 +252,8 @@ def test_overlapping_stages_are_measured_independently(
         more_like_ms=49,
         unexpected_ms=91,
         hero_ms=30,
+        continue_fetch_ms=390,
+        rec_profile_ms=200,
     )
     assert general.getvalue() == ""
 
@@ -276,7 +292,11 @@ def _round_to_nearest(world: World, _: pytest.MonkeyPatch) -> None:
     [
         (_reject_session, 401, _line(total_ms=7, setup_ms=7)),
         (_fail_setup, 500, _line(total_ms=9, setup_ms=9)),
-        (_degrade_providers, 200, _line(total_ms=110, catalog_ms=80, recommended_ms=30)),
+        (
+            _degrade_providers,
+            200,
+            _line(total_ms=110, catalog_ms=80, recommended_ms=30, rec_profile_ms=30),
+        ),
         (_fail_feed, 502, _line(total_ms=45, catalog_ms=40, more_like_ms=5)),
         (_round_to_nearest, 200, _line(total_ms=2, my_list_ms=2)),
     ],
@@ -296,6 +316,8 @@ def test_early_endings_report_elapsed_work_without_changing_the_response(
         path = tmp_path / str(enabled)
         path.mkdir()
         app = _app(path, monkeypatch, world, enabled=enabled)
+        if not enabled:
+            monkeypatch.setattr(home_timings, "monotonic", lambda: pytest.fail("clock read"))
         token = _seed_session(path / "tasterr.db")
         with TestClient(app, raise_server_exceptions=False) as client:
             client.cookies.set(COOKIE_NAME, token)
@@ -305,6 +327,140 @@ def test_early_endings_report_elapsed_work_without_changing_the_response(
 
     assert responses[0] == responses[1]
     assert responses[1][0] == status
+
+
+@pytest.mark.parametrize("app_fails", [False, True])
+def test_collector_failure_runs_home_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, emitted: StringIO, app_fails: bool
+) -> None:
+    def fail() -> None:
+        raise RuntimeError(SENTINEL)
+
+    monkeypatch.setattr("tasterr.main.HomeTimings", fail)
+    world = World()
+    world.spend("setup", 7, ValueError("original") if app_fails else None)
+    app = _app(tmp_path, monkeypatch, world)
+    token = _seed_session(tmp_path / "tasterr.db")
+    with TestClient(app) as client:
+        client.cookies.set(COOKIE_NAME, token)
+        if app_fails:
+            with pytest.raises(ValueError, match="original") as error:
+                client.get(HOME)
+            assert error.value.__context__ is None
+        else:
+            assert client.get(HOME).status_code == 200
+    assert world.now == 1000.007
+    assert emitted.getvalue() == ""
+
+
+def test_reset_failure_cannot_replace_a_row_error(
+    monkeypatch: pytest.MonkeyPatch, emitted: StringIO
+) -> None:
+    world = World()
+    monkeypatch.setattr(home_timings, "monotonic", lambda: world.now)
+    timings = home_timings.HomeTimings()
+    timings.start_composition()
+
+    binding = Mock(wraps=ContextVar[object]("test_row", default=None))
+    binding.reset.side_effect = RuntimeError(SENTINEL)
+    monkeypatch.setattr(home_timings, "_row", binding)
+    with pytest.raises(ValueError, match="original"), timings.measure(RailType.RECOMMENDED):
+        world.advance(5)
+        raise ValueError("original")
+    binding.reset.assert_called_once()
+    with home_timings.measure_detail("rec_rank_ms"):
+        world.advance(2)
+    timings.log()
+    assert emitted.getvalue() == _line(total_ms=7, recommended_ms=5)
+
+
+@pytest.mark.parametrize("failed_read", range(7))
+def test_clock_failure_discards_only_affected_intervals(
+    monkeypatch: pytest.MonkeyPatch, emitted: StringIO, failed_read: int
+) -> None:
+    reads = iter(range(7))
+
+    def clock() -> float:
+        tick = next(reads)
+        if tick == failed_read:
+            raise RuntimeError(SENTINEL)
+        return tick / 1000
+
+    monkeypatch.setattr(home_timings, "monotonic", clock)
+    timings = home_timings.HomeTimings()
+    timings.start_composition()
+    with (
+        pytest.raises(asyncio.CancelledError),
+        timings.measure(RailType.RECOMMENDED),
+        home_timings.measure_detail("rec_rank_ms"),
+    ):
+        raise asyncio.CancelledError
+    timings.log()
+    assert emitted.getvalue() == _line(
+        total_ms=0 if failed_read in (0, 6) else 6,
+        setup_ms=0 if failed_read in (0, 1) else 1,
+        recommended_ms=0 if failed_read in (2, 5) else 3,
+        rec_rank_ms=0 if failed_read in (3, 4) else 1,
+    )
+
+
+def test_bookkeeping_failure_does_not_mask_application_error(
+    monkeypatch: pytest.MonkeyPatch, emitted: StringIO
+) -> None:
+    class BrokenCounters(dict[str, float]):
+        def __setitem__(self, key: str, value: float) -> None:
+            if key in ("recommended_ms", "rec_rank_ms"):
+                raise RuntimeError(SENTINEL)
+            super().__setitem__(key, value)
+
+    world = World()
+    monkeypatch.setattr(home_timings, "monotonic", lambda: world.now)
+    timings = home_timings.HomeTimings()
+    timings._seconds = BrokenCounters(timings._seconds)
+    timings.start_composition()
+    with (
+        pytest.raises(ValueError, match="original"),
+        timings.measure(RailType.RECOMMENDED),
+        home_timings.measure_detail("rec_rank_ms"),
+    ):
+        world.advance(10)
+        raise ValueError("original")
+    timings.log()
+    assert emitted.getvalue() == _line(total_ms=10)
+
+
+async def test_only_matching_details_that_finish_inside_the_row_are_recorded(
+    monkeypatch: pytest.MonkeyPatch, emitted: StringIO
+) -> None:
+    world = World()
+    monkeypatch.setattr(home_timings, "monotonic", lambda: world.now)
+    timings = home_timings.HomeTimings()
+    timings.start_composition()
+    ready = asyncio.Event()
+    release = asyncio.Event()
+
+    async def sibling() -> None:
+        with home_timings.measure_detail("continue_metadata_ms"):
+            ready.set()
+            await release.wait()
+        with home_timings.measure_detail("continue_resolve_ms"):
+            world.advance(3)
+
+    async with asyncio.timeout(5):
+        with timings.measure(RailType.CONTINUE_WATCHING):
+            late = asyncio.create_task(sibling())
+            await ready.wait()
+            with (
+                home_timings.measure_detail("rec_rank_ms"),
+                home_timings.measure_detail("continue_fetch_ms"),
+            ):
+                world.advance(7)
+        release.set()
+        await late
+    with home_timings.measure_detail("continue_discovery_ms"):
+        world.advance(4)
+    timings.log()
+    assert emitted.getvalue() == _line(total_ms=14, continue_ms=7, continue_fetch_ms=7)
 
 
 def test_disabled_rails_report_zero(
@@ -431,12 +587,12 @@ def test_concurrent_members_are_isolated_and_other_routes_are_silent(
     async def scenario() -> None:
         entered: asyncio.Queue[asyncio.Event] = asyncio.Queue()
 
-        async def trending() -> None:
+        async def recommended() -> None:
             gate = asyncio.Event()
             await entered.put(gate)
             await gate.wait()
 
-        world.hooks["trending"] = trending
+        world.hooks["recommended"] = recommended
         async with (
             asyncio.timeout(10),
             app.router.lifespan_context(app),
@@ -483,7 +639,8 @@ def test_concurrent_members_are_isolated_and_other_routes_are_silent(
     asyncio.run(scenario())
 
     assert emitted.getvalue() == (
-        _line(total_ms=200, catalog_ms=200) + _line(total_ms=700, catalog_ms=700)
+        _line(total_ms=200, recommended_ms=200, rec_profile_ms=200)
+        + _line(total_ms=700, recommended_ms=700, rec_profile_ms=700)
     )
 
 

@@ -30,6 +30,7 @@ from tasterr.clients.plex_probes import (
     deadline_expired,
     select_routes,
 )
+from tasterr.home_timings import measure_detail
 from tasterr.plex_routes import PlexAttempt, PlexHint, PlexRouting
 
 PINS_URL = "https://plex.tv/api/v2/pins"
@@ -493,7 +494,8 @@ class PlexMediaClient:
         # Keep references, never reinsert after an eviction, unlink or settings change.
         hints = routing.hints() if routing else {}
         observation = routing.observation() if routing else None
-        resources, complete = await self._resources(account_token)
+        with measure_detail("continue_discovery_ms"):
+            resources, complete = await self._resources(account_token)
         if deadline_expired(deadline):
             raise TimeoutError
 
@@ -530,11 +532,14 @@ class PlexMediaClient:
                 observation.record(routing.preferred, verified)
 
         probe = partial(self._probe, deadline=deadline)
-        tasks = [
-            asyncio.create_task(choose_route(group, probe, deadline=deadline)) for group in groups
-        ]
+        tasks: list[asyncio.Task[Candidate | None]] = []
         try:
-            winners = await asyncio.gather(*tasks)
+            with measure_detail("continue_verify_ms"):
+                tasks = [
+                    asyncio.create_task(choose_route(group, probe, deadline=deadline))
+                    for group in groups
+                ]
+                winners = await asyncio.gather(*tasks)
             if account is not None:
                 await account
             if deadline_expired(deadline):

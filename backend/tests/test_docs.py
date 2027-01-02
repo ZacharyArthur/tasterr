@@ -6,6 +6,7 @@ from pathlib import Path
 
 from tests.test_release_version import VERSION
 
+from tasterr.home_timings import FIELDS
 from tasterr.settings import Settings
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -38,6 +39,13 @@ def test_configuration_documents_every_app_and_compose_variable() -> None:
     assert expected == _env_example_variables()
     missing = {name for name in expected if f"`{name}`" not in configuration}
     assert not missing, f"CONFIGURATION.md is missing: {sorted(missing)}"
+
+
+def test_documented_home_timings_match_the_log_format() -> None:
+    example = re.search(r"^home_timings .+$", _read(DOCS / "CONFIGURATION.md"), re.MULTILINE)
+    assert example is not None
+    pattern = "home_timings " + " ".join(rf"{name}=\d+" for name in FIELDS)
+    assert re.fullmatch(pattern, example.group())
 
 
 def test_readme_links_every_living_operator_document() -> None:

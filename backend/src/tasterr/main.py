@@ -280,14 +280,19 @@ class HomeTimingSummary:
         if scope["type"] != "http" or scope["method"] != "GET" or scope["path"] != "/api/v1/home":
             await self.app(scope, receive, send)
             return
-        timings = HomeTimings()
-        scope.setdefault("state", {})["home_timings"] = timings
+        try:
+            timings = HomeTimings()
+            scope.setdefault("state", {})["home_timings"] = timings
+        except Exception:
+            # Leave the handler before running Home so errors don't chain to this one.
+            timings = None
         try:
             await self.app(scope, receive, send)
         finally:
             # A failing log filter or record factory must not mask a request error.
-            with suppress(Exception):
-                timings.log()
+            if timings is not None:
+                with suppress(Exception):
+                    timings.log()
 
 
 class SpaFallback:

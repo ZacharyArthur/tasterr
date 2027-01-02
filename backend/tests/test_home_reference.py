@@ -22,6 +22,7 @@ from tasterr.catalog.service import CatalogService
 from tasterr.db.engine import create_engine
 from tasterr.db.migrate import upgrade_to_head
 from tasterr.db.models import User, utcnow
+from tasterr.home_timings import HomeTimings
 from tasterr.rails.composer import build_home
 from tasterr.rails.registry import RailContext
 from tasterr.recommend import store
@@ -123,8 +124,12 @@ def _assert_ranking(actual: Ranking, expected: list[tuple[int, float]]) -> None:
     assert [value for _, value in actual] == pytest.approx([value for _, value in expected])
 
 
+@pytest.mark.parametrize("timings_enabled", [False, True])
 async def test_home_matches_the_reference_feed_and_scores(
-    db: AsyncSession, monkeypatch: pytest.MonkeyPatch, rankings: list[Ranking]
+    db: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    rankings: list[Ranking],
+    timings_enabled: bool,
 ) -> None:
     class FixedDate(date):
         @classmethod
@@ -217,7 +222,12 @@ async def test_home_matches_the_reference_feed_and_scores(
     )
 
     feed = await build_home(
-        RailContext(domain, user=user, taste=_service(db, catalog, availability))
+        RailContext(
+            domain,
+            user=user,
+            taste=_service(db, catalog, availability),
+            timings=HomeTimings() if timings_enabled else None,
+        )
     )
 
     assert [(rail.id, rail.title, rail.items) for rail in feed.rails] == [

@@ -9,6 +9,7 @@ from tasterr.cache import Cache, CacheOpts
 from tasterr.catalog.models import MediaSummary, MediaType
 from tasterr.catalog.service import CatalogService
 from tasterr.clients.errors import UpstreamError
+from tasterr.home_timings import measure_detail
 
 CONTINUE_CACHE_OPTS = CacheOpts(ttl=300, stale=0)
 CONTINUE_RESOLUTION_MAX = 20
@@ -104,9 +105,9 @@ async def continue_watching(
         results = await asyncio.gather(*(load_source(source) for source in sources))
         try:
             async with asyncio.timeout(TMDB_RESOLUTION_DEADLINE_SECONDS):
-                return await resolve(
-                    catalog, merge([item for result in results for item in result])
-                )
+                candidates = merge([item for result in results for item in result])
+                with measure_detail("continue_resolve_ms"):
+                    return await resolve(catalog, candidates)
         except TimeoutError:
             return []
 

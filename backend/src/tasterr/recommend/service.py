@@ -19,6 +19,7 @@ from tasterr.catalog.models import MediaDetail, MediaSummary
 from tasterr.catalog.service import CatalogService
 from tasterr.clients.errors import UpstreamError
 from tasterr.db.models import Signal, utcnow
+from tasterr.home_timings import measure_detail
 from tasterr.recommend import store
 from tasterr.recommend.explain import Explanation, explain
 from tasterr.recommend.features import FeatureRecord, build_record
@@ -135,24 +136,27 @@ class TasteService:
     # ── rails ──────────────────────────────────────────────────────────────
 
     async def recommended_for_you(self, user_id: int) -> list[MediaSummary]:
-        profile = await self.profile_vector(user_id)
+        with measure_detail("rec_profile_ms"):
+            profile = await self.profile_vector(user_id)
         if not profile:
             return []
-        signals = await store.load_signals(self._db, user_id)
-        kinds = [(_key(s), _kind(s)) for s in signals]
-        hidden = hidden_titles(kinds)
-        # Hidden and already-engaged titles never *surface*; engaged titles
-        # still *source* the pool (their recs are the recommendations).
-        pool = await self._candidate_pool(
-            profile,
-            await store.load_taste_signals(self._db, user_id),
-            hidden,
-            hidden | engaged_titles(kinds),
-        )
+        with measure_detail("rec_candidates_ms"):
+            signals = await store.load_signals(self._db, user_id)
+            kinds = [(_key(s), _kind(s)) for s in signals]
+            hidden = hidden_titles(kinds)
+            # Hidden and already-engaged titles never *surface*; engaged titles
+            # still *source* the pool (their recs are the recommendations).
+            pool = await self._candidate_pool(
+                profile,
+                await store.load_taste_signals(self._db, user_id),
+                hidden,
+                hidden | engaged_titles(kinds),
+            )
         if not pool:
             return []
         candidates = await self._to_candidates(list(pool))
-        ranked = rank(profile, candidates, RAIL_SIZE)
+        with measure_detail("rec_rank_ms"):
+            ranked = rank(profile, candidates, RAIL_SIZE)
         return [pool[candidate.key] for candidate in ranked]
 
     async def more_like(self, user_id: int) -> tuple[str, bool, list[MediaSummary]] | None:
@@ -417,24 +421,27 @@ class TasteService:
         self, keys: list[TitleKey], *, exploration_profile: dict[str, float] | None = None
     ) -> list[Candidate]:
         if self._catalog.discovery_filter is not None:
-            eligible = await self._catalog.discovery_filter.eligible(keys)
+            with measure_detail("rec_availability_ms"):
+                eligible = await self._catalog.discovery_filter.eligible(keys)
             keys = [key for key in keys if key in eligible]
-        records = await self.ensure_vectors(keys)
-        selected = set(self._catalog.selected_service_ids)
-        candidates = [
-            Candidate(
-                key=key,
-                record=record,
-                available=record.watch_region == self._catalog.region
-                and not selected.isdisjoint(record.flatrate_provider_ids),
-            )
-            for key, record in records.items()
-        ]
+        with measure_detail("rec_enrich_ms"):
+            records = await self.ensure_vectors(keys)
+            selected = set(self._catalog.selected_service_ids)
+            candidates = [
+                Candidate(
+                    key=key,
+                    record=record,
+                    available=record.watch_region == self._catalog.region
+                    and not selected.isdisjoint(record.flatrate_provider_ids),
+                )
+                for key, record in records.items()
+            ]
         if exploration_profile is not None:
             candidates = select_exploration(exploration_profile, candidates)
         missing = [candidate.key for candidate in candidates if not candidate.available]
         if missing:
-            available = await self._in_library(missing)
+            with measure_detail("rec_availability_ms"):
+                available = await self._in_library(missing)
             for candidate in candidates:
                 if candidate.key in available:
                     candidate.available = True

@@ -25,6 +25,7 @@ from tasterr.clients.plex import (
     PlexServerDiscovery,
 )
 from tasterr.clients.plex_probes import deadline_expired
+from tasterr.home_timings import measure_detail
 
 HISTORY_DEADLINE_SECONDS = 30.0
 METADATA_MAX = 500
@@ -170,10 +171,17 @@ class PlexCatalogService:
         servers = list(discovery.servers)
         if not servers:
             return []
-        hub_results = await asyncio.gather(
-            *(self._plex.continue_watching(server) for server in servers),
-            return_exceptions=True,
-        )
+        with measure_detail("continue_fetch_ms"):
+            hub_results = await asyncio.gather(
+                *(self._plex.continue_watching(server) for server in servers),
+                return_exceptions=True,
+            )
+        with measure_detail("continue_metadata_ms"):
+            return await self._map_hubs(servers, hub_results)
+
+    async def _map_hubs(
+        self, servers: list[PlexServer], hub_results: list[list[PlexPmsItem] | BaseException]
+    ) -> list[ResumeCandidate]:
         resolver = _MetadataResolver(self._plex)
         pending: list[tuple[int, PlexServer, PlexPmsItem, int, int | None, str | None]] = []
         for server_index, (server, result) in enumerate(zip(servers, hub_results, strict=True)):
@@ -264,7 +272,8 @@ class PlexCatalogService:
         async def validate_account() -> PlexCloudAccount:
             if deadline_expired(deadline):
                 raise TimeoutError
-            result = await self._plex.account(account_token)
+            with measure_detail("continue_discovery_ms"):
+                result = await self._plex.account(account_token)
             # Discovery uses this task's success to authorize partial observations.
             if deadline_expired(deadline):
                 raise TimeoutError

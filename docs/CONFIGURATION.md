@@ -552,7 +552,7 @@ Each `GET /api/v1/home` request, including rejected or interrupted requests,
 produces one line like this. Values are rounded milliseconds.
 
 ```text
-home_timings total_ms=475 setup_ms=12 catalog_ms=86 continue_ms=140 my_list_ms=51 recommended_ms=216 more_like_ms=49 unexpected_ms=91 hero_ms=31
+home_timings total_ms=475 setup_ms=12 catalog_ms=86 continue_ms=140 my_list_ms=51 recommended_ms=216 more_like_ms=49 unexpected_ms=91 hero_ms=31 continue_discovery_ms=75 continue_verify_ms=50 continue_fetch_ms=20 continue_metadata_ms=15 continue_resolve_ms=28 rec_profile_ms=9 rec_candidates_ms=82 rec_enrich_ms=53 rec_availability_ms=71 rec_rank_ms=0
 ```
 
 - `total_ms` measures the server request, including work outside the listed
@@ -564,10 +564,49 @@ home_timings total_ms=475 setup_ms=12 catalog_ms=86 continue_ms=140 my_list_ms=5
 - `continue_ms`, `my_list_ms`, `recommended_ms`, `more_like_ms` and
   `unexpected_ms` measure the corresponding rows. `hero_ms` measures the banner.
 
-Stages overlap, so don't add them together. Zero can indicate a skipped stage
-or a very fast result. The summary contains no account, title, provider or
-error details. Log timestamps can reveal activity and durations may suggest
-which features are in use. Restrict log access and enable timings only briefly.
+The last ten fields break down two rows. If a parser expects exactly the
+original nine fields, update it to accept the appended fields before upgrading.
+
+#### Continue Watching
+
+| Field | What it measures |
+| --- | --- |
+| `continue_discovery_ms` | The longer of account validation and server resource listing. |
+| `continue_verify_ms` | Time to choose routes across servers, including head starts and fallbacks. Settings shows the latency of one successful identity check. |
+| `continue_fetch_ms` | Initial resume, next-up and related activity reads. |
+| `continue_metadata_ms` | Selecting resume items and mapping them to titles, including any extra metadata or series lookups. |
+| `continue_resolve_ms` | Loading catalog details for the merged titles, including waits for shared title lookups. |
+
+Only Plex performs discovery and route verification. Both fields stay at
+zero for Jellyfin-only accounts. Don't add discovery and verification times.
+In the example, resources could arrive after 25 ms and verification could
+run for 50 ms while account validation finishes at 75 ms. Both checks would
+finish in 75 ms.
+
+With multiple sources, each phase reports the longest batch, which can come
+from a different source each time. The summary cannot identify a particular
+server or prove a timeout.
+
+The per-user Continue Watching cache lasts five minutes. A cache hit or a
+request that only waits for another request's refresh has five zero detail
+fields. The wait still counts toward `continue_ms`.
+
+#### Recommended for You
+
+| Field | What it measures |
+| --- | --- |
+| `rec_profile_ms` | Loading or rebuilding the taste profile, including features needed for a rebuild. |
+| `rec_candidates_ms` | Reading signals and building the candidate pool, including filtering inside catalog discovery. |
+| `rec_enrich_ms` | Loading or building candidate features and constructing candidates. |
+| `rec_availability_ms` | Final eligibility checks plus library lookups for a ranking boost. For example, 40 ms of eligibility and 31 ms of library checks give 71 ms. Several services can contribute. |
+| `rec_rank_ms` | Local scoring and ordering. Fast ranking can round to zero. |
+
+Rows can overlap, and some work falls outside the measured phases. Zero
+can also mean skipped work or a missing measurement. The summary contains
+no account, title, provider or error details. Log timestamps can reveal
+activity and durations may suggest which media sources or features are in
+use. Restrict log access and enable timings only briefly.
+
 Remove the variable or set it to `false`, then restart or recreate as above.
 Existing entries remain subject to your log retention settings.
 
