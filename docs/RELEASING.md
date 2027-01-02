@@ -22,7 +22,7 @@ for both v2.5.0 and older deployments. Preserve the warnings for migrations
 
 ## 1. Prepare the required devcontainer
 
-From the repository root on the host, start the pinned development environment:
+From the repository root on the host, start the project devcontainer:
 
 ```console
 npx @devcontainers/cli up --workspace-folder .
@@ -39,8 +39,14 @@ not only the final diff. Confirm endpoint auth/CSRF/rate limits and response mod
 session and trusted-proxy behavior, outbound HTTP boundaries, frontend rendering and
 storage, database/migration handling, dependency provenance, logs, HTTP hardening,
 container build, workflow pins/permissions, licensing, and public-release controls.
-Confirm Uvicorn access logs are disabled and the deployment proxy omits or redacts
-request query strings.
+Confirm Uvicorn access logs are disabled. Check every proxy or tunnel in the
+deployment with a synthetic query on the health endpoint. Check error logging
+separately using an existing test route or a disposable proxy with the same
+log configuration. Verify that access and error logs omit or redact the
+query, including forwarded log copies.
+Record only the outcome. If logs are unavailable, leave this check open.
+The [v2.6.0 exceptions](#v260-evidence-exceptions) cover verification for
+two deployment components only. Query redaction remains required.
 
 Before any public announcement, enable GitHub private vulnerability reporting,
 secret scanning (including push protection where available), Dependabot alerts and
@@ -82,28 +88,66 @@ registry coordinates or environment data into the repository.
 
 ## 5. Run live Seerr, Plex, Jellyfin, and Trakt contracts
 
-Create `/tmp/tasterr-live.env` inside the devcontainer with mode `600`; never place it
-under the repository. It must supply the live Seerr URL, local account email/password,
+Create `/tmp/tasterr-live.env` inside the devcontainer with mode `600`. Keep
+it outside the repository. Before editing an existing file, run
+`chmod 600 /tmp/tasterr-live.env` in the devcontainer.
+It must supply the live Seerr URL, local account email/password,
 Seerr API key, a stored Plex token accepted by Seerr, a disposable movie identifier
 that the account may request, and the owner/managed/shared Plex tokens documented in
-`backend/tests/live/test_plex_live.py`. An optional known-available movie identifier
+`backend/tests/live/test_plex_live.py`. Set `PLEX_SERVER_ID` in the test environment
+to pin media reads and verify each role's membership and ownership.
+Use a server owned by the owner account. This does not
+require pinning the deployed app. An optional known-available movie identifier
 enables the data-dependent availability case. Include the Jellyfin URL, API key,
 history user id (at least two played movies and two played episodes, with distinct
 play dates per type to verify newest-first ordering), and
 `TASTERR_LIVE_JELLYFIN_DISPOSABLE_USERS=true` documented in
 `backend/tests/live/test_jellyfin_live.py`. These tests create/delete disposable
 users and deliberately lock one out; obtain operator permission before running.
-Supply Jellyfin username/password for Seerr's `/auth/jellyfin` case, and exercise
-disabled Jellyfin/Plex login statuses on a disposable Seerr configuration using the
-flags documented in the live suite. For Trakt, supply the client id and optional
+Supply Jellyfin username/password for Seerr's `/auth/jellyfin` case. Start with
+media-server login enabled and the refusal flags unset. For Trakt, supply the client id and optional
 secret named in `backend/tests/live/test_trakt_live.py`, and explicitly set
 `TASTERR_LIVE_TRAKT_INTERACTIVE=true` to permit device approval, token rotation
-and revocation. The approving member must belong to the development app. Then run:
+and revocation. The approving member must belong to the development app.
+
+Obtain permission for the attribution test's real request and one failed
+local sign-in. The command below excludes optional destination checks.
+Running the full `just test-live` suite with the same environment, or
+removing the `-k` filter, can submit another real request for each eligible
+variant, including standard quality even without a 4K ID. Only do that with
+explicit permission. Cleanup cannot undo an autoapproved download.
 
 ```console
-npx @devcontainers/cli exec --workspace-folder . bash -lc 'set -a; . /tmp/tasterr-live.env; set +a; just test-live'
+npx @devcontainers/cli exec --workspace-folder . bash -lc 'set -ea; . /tmp/tasterr-live.env; set +a; cd backend; .venv/bin/python -m pytest -m live -s -rs -k "not test_request_destination_override_stores_chosen_destination"'
 ```
 
+Run disabled-login checks separately on a disposable Seerr instance with
+both media-server login methods disabled. Use a separate mode-`600` file
+`/tmp/tasterr-refusals.env` containing only its `TASTERR_LIVE_SEERR_URL`,
+`TASTERR_LIVE_PLEX_LOGIN_DISABLED=true` and
+`TASTERR_LIVE_JELLYFIN_LOGIN_DISABLED=true`. These flags describe the server
+configuration. They do not change it. Confirm media-server login is disabled
+on that instance. The disposable instance must allow a read of
+`/api/v1/settings/public` with an empty `X-Api-Key` header. If the read fails
+or the setting is unknown, leave verification open. The login attempts use
+placeholders. Run in a fresh shell without credentials from the enabled phase.
+
+```console
+npx @devcontainers/cli exec --workspace-folder . bash -lc 'set -ea; . /tmp/tasterr-refusals.env; set +a; cd backend; .venv/bin/python -m pytest -m live -s -rs tests/live/test_seerr_live.py::test_disabled_media_server_login_is_refusal'
+```
+
+Review skip reasons across both phases. A zero exit code can include skipped
+mandatory cases. Check both refusal statuses in the second phase. Seerr
+can return 401, 403 or a 500 for disabled login on the other media server.
+For every status, confirm locally that disabled login caused the refusal.
+Placeholder credentials alone can also cause rejection. Leave the check
+open if the cause is unclear.
+A missing Plex token or server pin leaves required coverage incomplete.
+Verify every required success case passed in the first phase. If enabled login methods
+require separate configurations, run the corresponding success cases on
+each and reconcile the results before approving coverage.
+
+Apply the [v2.6.0 evidence exceptions](#v260-evidence-exceptions) only for that tag.
 Mandatory Seerr cases are local auth, Jellyfin auth, disabled media-server login
 refusal statuses, invalid-session status, stored-Plex-token auth,
 availability read, request-history read, and request-as-user attribution. Mandatory
@@ -120,15 +164,48 @@ and pending polling, required headers/fixed hosts, user-settings identity, watch
 activities, newest-first movie/show history, pagination/date narrowing when their
 data preconditions exist, refresh rotation and revocation. Record Trakt API v2;
 the community-app-limit 420 response cannot safely be induced live and remains a
-unit-tested limitation. Only a deeper pagination, available-title, or other
-explicitly documented data-precondition case may skip. Record only upstream versions
-and generic passed/skipped case names. If retained credentials have become stale or unavailable, a
+unit-tested limitation. Across the combined runs, only documented missing-data
+cases (such as deeper pagination or a known available title) and optional
+probes may skip. Optional destination checks need a configured destination, sufficient
+permissions and a disposable title for that variant. Review and record any
+missing prerequisite. The separate no-access Plex token, disabled local login
+and cookie-expiry probes are optional (`TASTERR_LIVE_REFUSED_PLEX_TOKEN`,
+`TASTERR_LIVE_LOCAL_LOGIN_DISABLED`, `TASTERR_LIVE_RECORD_COOKIE_EXPIRY`).
+Record only upstream versions and generic outcomes. Remove both temporary
+files after use.
+
+For v2.6.0, fresh automated tests are required for Plex and Seerr subject
+to the [two specific exceptions](#v260-evidence-exceptions). The live
+Plex suite checks upstream contracts without saved or learned routing. Record any
+manual test of selecting, saving and reusing a route separately from the
+automated results.
+
+If retained credentials have become stale or unavailable, a
 release owner may accept a recent complete automated baseline plus a fresh integrated
 manual test only for an integration whose request/response path is unchanged by the
-release. Every integration changed by the release still requires a fresh automated
-pass. Record the baseline and, where a rerun was attempted, its generic failed phase,
-plus the explicit exception without claiming a fresh automated pass. Remove every
-temporary secret file after the run.
+release. A previous baseline cannot replace fresh automation for changed
+integrations. For each unchanged-integration exception, record the credential
+limitation, dated baseline,
+tested version, fresh manual coverage and explicit owner acceptance. Include
+the generic failed phase if a rerun was attempted. Never claim a fresh
+automated pass for an exception.
+
+### v2.6.0 evidence exceptions
+
+The [owner's decision](releases/v2.6.0.md#accepted-exceptions-for-v260-only)
+applies only to v2.6.0. Record these as exceptions separately from test passes
+and data-dependent skips. Reassess both before the next stable release.
+
+- Defer successful Jellyfin login through Seerr and disabled Plex and Jellyfin
+  login refusals through Seerr. Require fresh local and stored Plex login,
+  invalid-session status, availability, request history and request attribution
+  with verified cleanup. Verify HTTP 403 on both the account endpoint and
+  a request with an invalid session. Also verify rejection of a wrong password.
+- Defer verification of query redaction in local reverse proxy and Cloudflare
+  Tunnel logs. Continue to require disabled application access logs and omission
+  or redaction of queries in retained and exported access and error logs.
+
+All other gates remain in force. Known disclosure still blocks tagging.
 
 ## 6. Validate and archive any OpenSpec change
 
@@ -178,8 +255,8 @@ For the first publication, use this order:
    scanning, push protection, private vulnerability reporting, and immutable
    releases. Confirm GitHub accepts the committed Dependabot version-update
    configuration. The image workflow's publishing job is the only job granted
-   package, attestation, and OIDC write permissions; all other workflow permissions
-   remain read-only.
+   package, attestation, and OIDC write permissions. CodeQL has
+   `security-events: write` to upload results. Other permissions default to read-only.
 5. Open the readiness PR against `main` and let `check`, `e2e`, `container-smoke`,
    and `CodeQL` report at least once.
 6. Configure an active `main` ruleset that requires a pull request with zero approving
@@ -220,18 +297,19 @@ commit-addressed `sha-<full-commit>` candidate tags. Before tagging:
    digest and generic result for the GitHub Release; do not commit them to the
    repository.
 
-Documentation-only pushes under `docs/` or to `README.md` do not trigger the image
-workflow. A release-preparation merge must include the package-version changes in
-backend and frontend metadata, which are outside that ignore set and therefore
-publish the required candidate. GitHub does not evaluate path filters for tag
-pushes.
+Pushes confined to `docs/` and `README.md` do not trigger the image workflow.
+Bundle the final evidence with the version updates or remaining release fixes
+so the merge publishes a candidate. Verify the image for the exact commit you
+intend to tag. If that commit has no SHA image, stop before tagging. GitHub
+does not evaluate path filters for tag pushes.
 
 ## 8. Tag and release
 
-After every pre-tag release-record field is final, create and push the annotated tag:
+After every pre-tag release-record field is final, set `VERIFIED_COMMIT` to
+the full SHA verified above. Create the annotated tag on that commit and push it:
 
 ```console
-npx @devcontainers/cli exec --workspace-folder . git tag -a v2.6.0 -m "v2.6.0"
+npx @devcontainers/cli exec --workspace-folder . git tag -a v2.6.0 -m "v2.6.0" "$VERIFIED_COMMIT"
 npx @devcontainers/cli exec --workspace-folder . git push origin v2.6.0
 ```
 

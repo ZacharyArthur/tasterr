@@ -72,40 +72,51 @@ async def test_disabled_media_server_login_is_refusal(method: str) -> None:
     if not URL or os.environ.get(f"TASTERR_LIVE_{method.upper()}_LOGIN_DISABLED") != "true":
         pytest.skip("Requires an explicitly disabled media-server login on a test Seerr")
     async with httpx.AsyncClient(timeout=10, follow_redirects=False) as http:
+        # Invalid credentials alone also produce refusals on an enabled server.
+        policy = await SeerrClient(http, URL, "").request_settings()
+        if policy.media_server_login is not False:
+            pytest.fail("Seerr did not confirm disabled media-server login", pytrace=False)
         client = SeerrAuthClient(http, URL)
         with pytest.raises(UpstreamRejected) as failure:
             if method == "plex":
-                await client.login_plex(os.environ.get("TASTERR_LIVE_PLEX_TOKEN", "contract-token"))
+                await client.login_plex("contract-token")
             else:
-                await client.login_jellyfin(
-                    os.environ.get("TASTERR_LIVE_JELLYFIN_USERNAME", "contract-user"),
-                    os.environ.get("TASTERR_LIVE_JELLYFIN_PASSWORD", "contract-password"),
-                )
-        assert failure.value.status_code not in (502, 503, 504)
+                await client.login_jellyfin("contract-user", "contract-password")
         print(f"Seerr disabled {method} login status: {failure.value.status_code}")
+        # Seerr also uses 500 for disabled login on the other media server.
+        assert failure.value.status_code in (401, 403, 500)
 
 
 @pytest.mark.skipif(
-    not os.environ.get("TASTERR_LIVE_REFUSED_PLEX_TOKEN"),
-    reason="A Plex account without access to the Seerr server is required",
+    not os.environ.get("TASTERR_LIVE_SEERR_URL")
+    or not os.environ.get("TASTERR_LIVE_REFUSED_PLEX_TOKEN"),
+    reason="Seerr URL and a Plex account without access are required",
 )
 async def test_plex_account_without_server_access_is_refused() -> None:
     async with httpx.AsyncClient(timeout=10) as http:
-        with pytest.raises(UpstreamRejected):
+        with pytest.raises(UpstreamRejected) as failure:
             await SeerrAuthClient(http, URL).login_plex(
                 os.environ["TASTERR_LIVE_REFUSED_PLEX_TOKEN"]
             )
+        assert failure.value.status_code in (401, 403)
 
 
 @pytest.mark.skipif(
-    not os.environ.get("TASTERR_LIVE_LOCAL_LOGIN_DISABLED"),
+    not os.environ.get("TASTERR_LIVE_SEERR_URL")
+    or os.environ.get("TASTERR_LIVE_LOCAL_LOGIN_DISABLED") != "true",
     reason="Requires a test instance with local login disabled",
 )
 async def test_disabled_local_login_is_refusal() -> None:
     async with httpx.AsyncClient(timeout=10) as http:
-        with pytest.raises(UpstreamRejected) as failure:
-            await SeerrAuthClient(http, URL).login_local(EMAIL, PASSWORD)
-        assert failure.value.status_code not in (502, 503, 504)
+        policy = await SeerrClient(http, URL, "").request_settings()
+        if policy.local_login is not False:
+            pytest.fail("Seerr did not confirm disabled local login", pytrace=False)
+        # A later /auth/me failure must not count as a login refusal.
+        response = await http.post(
+            f"{URL}/api/v1/auth/local",
+            json={"email": "test@example.invalid", "password": "contract-password"},
+        )
+        assert response.status_code in (401, 403)
 
 
 @pytest.mark.skipif(
@@ -277,8 +288,11 @@ async def test_invalid_session_returns_403_not_401() -> None:
 @requires_env
 async def test_wrong_credentials_are_rejected() -> None:
     async with httpx.AsyncClient(timeout=10.0) as http:
-        with pytest.raises(UpstreamRejected):
-            await SeerrAuthClient(http, URL).login_local(EMAIL, "definitely-not-the-password")
+        response = await http.post(
+            f"{URL}/api/v1/auth/local",
+            json={"email": EMAIL, "password": "definitely-not-the-password"},
+        )
+        assert response.status_code in (401, 403)
 
 
 @requires_plex_token

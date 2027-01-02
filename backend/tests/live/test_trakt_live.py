@@ -28,6 +28,7 @@ from tasterr.clients.trakt import HistoryPage, HistoryType, TokenResponse, Trakt
 
 CLIENT_ID = os.environ.get("TASTERR_LIVE_TRAKT_CLIENT_ID", "")
 CLIENT_SECRET = os.environ.get("TASTERR_LIVE_TRAKT_CLIENT_SECRET") or None
+REVOCATION_TIMEOUT_SECONDS = 90.0
 pytestmark = [
     pytest.mark.live,
     pytest.mark.asyncio(loop_scope="module"),
@@ -165,12 +166,20 @@ class _Grant:
 
 
 async def _require_revoked(client: TraktClient, token: str) -> None:
-    refused = False
+    # Trakt reads can still succeed tens of seconds after revocation is acknowledged.
+    delay = 1
     try:
-        await client.user_settings(token)
+        async with asyncio.timeout(REVOCATION_TIMEOUT_SECONDS):
+            while True:
+                await client.user_settings(token)
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, 10)
     except UpstreamRejected as error:
-        refused = error.status_code in (401, 403)
-    _require(refused, "Trakt revoked grant still permits reads")
+        if error.status_code in (401, 403):
+            return
+    except TimeoutError:
+        pass
+    pytest.fail("Trakt token revocation was not confirmed", pytrace=False)
 
 
 @pytest_asyncio.fixture(scope="module", loop_scope="module")

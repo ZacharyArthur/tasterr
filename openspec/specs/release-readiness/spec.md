@@ -108,9 +108,12 @@ External checks remain separate from the deterministic release command.
 #### Scenario: V2.6.0 live gate is complete
 
 - **WHEN** the operator reaches the v2.6.0 tag step
-- **THEN** mandatory Seerr, owner/managed/shared Plex, Jellyfin and Trakt behavior
-  has a fresh automated pass, including every integration changed by the release
-- **AND** only documented absent-data cases skip, with generic evidence
+- **THEN** owner/managed/shared Plex and every required Seerr case outside
+  "V2.6.0 evidence exceptions" have fresh automated passes
+- **AND** Jellyfin and Trakt each have a fresh automated pass or a recorded
+  exception under "Live exceptions require unchanged integration paths"
+- **AND** across all phases, only documented optional probes and absent-data
+  cases may be recorded as skips. Record owner-approved exceptions separately
 
 #### Scenario: V2.5.0 live gate is complete
 
@@ -159,15 +162,17 @@ exercised/skipped cases, known limitations, and migration-aware rollback basis.
 
 #### Details
 
-A live case MAY be recorded as skipped only when its documented data
-precondition is absent.
+A live case MAY be recorded as skipped only if it is a documented optional
+probe or its documented data precondition is absent. A missing credential
+does not count as absent data.
 
 #### Scenario: V2.6.0 evidence is complete before tagging
 
 - **WHEN** the operator reaches the `v2.6.0` tag step
 - **THEN** `docs/releases/v2.6.0.md` records every branch-verifiable required outcome,
   tested Seerr/Plex/Jellyfin versions and Trakt API version, upgrade/rollback basis,
-  limitations and an approved disposition with no mandatory case unresolved
+  limitations, the two dispositions under "V2.6.0 evidence exceptions" and
+  approval for release with all other mandatory cases resolved
 
 #### Scenario: V2.5.0 evidence is complete before tagging
 
@@ -322,28 +327,30 @@ file, including explicit Compose environment mappings.
 The release procedure SHALL separately require both locked dependency audits,
 the full relevant security checklist, placeholder-only environment verification,
 repository controls and live Seerr, owner/managed/shared Plex, Jellyfin and Trakt
-contract suites. A failed required check MUST block tagging unless a specific
-dependency advisory is risk-triaged in the release record.
+contract suites. Unresolved checks MUST block tagging unless the release record
+documents a risk-triaged advisory, a qualifying unchanged-integration exception
+or an exception under "V2.6.0 evidence exceptions".
 
 #### Scenario: Deterministic success cannot substitute for external evidence
 
 - **WHEN** deterministic checks pass but a mandatory external check is unresolved
 - **THEN** tagging remains blocked until it passes or a permitted advisory
-  disposition or unchanged-integration exception is recorded
+  disposition or applicable exception is recorded
 
 ### Requirement: Live exceptions require unchanged integration paths
 
 When retained live credentials become stale or unavailable, the release owner MAY
 explicitly accept a recent complete automated baseline plus a fresh integrated
 manual test only for an integration whose request/response path is unchanged by the
-release. Every changed integration SHALL have a fresh automated pass. Evidence MUST
-record each exception without claiming a fresh automated pass.
+release. Each changed integration SHALL pass fresh automation for every mandatory
+case except those listed under "V2.6.0 evidence exceptions". Evidence MUST
+distinguish exceptions from passes.
 
 #### Scenario: Changed integration cannot reuse an old baseline
 
 - **WHEN** a release changes an integration's request/response path
-- **THEN** a fresh automated live pass is required even if an older complete
-  baseline or a fresh manual test exists
+- **THEN** an earlier baseline or manual test cannot replace required fresh
+  automation for the changed integration
 
 ### Requirement: Release evidence protects private data and source history
 
@@ -434,3 +441,25 @@ with its frontend and excluded from supported SemVer integration contracts.
 
 - **WHEN** a supported operator contract breaks or a manual migration is required
 - **THEN** the release uses a new major version
+
+### Requirement: V2.6.0 evidence exceptions
+
+Only for v2.6.0, the release owner MAY defer evidence of successful Jellyfin
+sign-in through Seerr, disabled Plex and Jellyfin login refusals in Seerr,
+and verification of query redaction in local reverse proxy and Cloudflare
+Tunnel logs. The release record MUST name the two exceptions, approval,
+risks and reassessment before the next stable release. Neither exception
+counts as a pass or alters the obligation to redact queries.
+
+#### Scenario: Release owner accepts the two evidence gaps
+
+- **WHEN** the v2.6.0 release owner records both exceptions
+- **THEN** fresh Seerr local and stored Plex login, invalid-session status,
+  availability, history and request attribution with cleanup remain mandatory
+- **AND** the operator must still omit or redact query strings in retained
+  and exported access and error logs
+
+#### Scenario: Exceptions cannot be reused
+
+- **WHEN** another release or a check outside the named scope is assessed
+- **THEN** neither v2.6.0 exception can satisfy that check
