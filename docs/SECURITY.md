@@ -248,7 +248,8 @@ validated-backup procedure in [CONFIGURATION.md](CONFIGURATION.md#upgrade-and-ro
 
 - [ ] Keep checked-in evidence and application logs limited to generic outcomes.
       The only additional log output allowed is the opt-in `home_timings` summary
-      with the nine fixed durations in [Configuration](CONFIGURATION.md#home-timings).
+      with only the fixed durations in [Configuration](CONFIGURATION.md#home-timings).
+      Timing patterns can suggest which sources are active. Restrict log access.
       Never include live/internal URLs, household identities, title/viewing data,
       credentials, session material, upstream bodies or environment dumps.
 - [ ] Failure artifacts and generated reports are ignored by git and manually

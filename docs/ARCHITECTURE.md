@@ -217,8 +217,11 @@ for a ranking boost. A selected service in the active region can already supply
 that boost. Visible badges fetch actual availability separately.
 
 Optional [Home timings](CONFIGURATION.md#home-timings) follow each request
-through the rail context. The server logs fixed durations only and sends no
-timing fields to the browser.
+through the rail context. Only the Continue Watching and Recommended for You
+fetches bind their detail fields to the current task. Child tasks inherit the
+binding, which closes when the row exits. Only the request refreshing Continue
+Watching records the work inside the cache loader. The server logs fixed
+durations locally and sends no timing fields to the browser.
 
 Sign-in, linking, and Home evaluate a bounded incremental Seerr request-history
 sync. Each link has a six-hour attempt throttle and a success watermark with a

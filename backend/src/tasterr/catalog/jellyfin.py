@@ -6,7 +6,8 @@ from datetime import UTC
 from tasterr.catalog.jellyfin_ids import tmdb_id
 from tasterr.catalog.models import MediaType
 from tasterr.catalog.resume import ResumeCandidate
-from tasterr.clients.jellyfin import JellyfinClient, JellyfinItem
+from tasterr.clients.jellyfin import JellyfinClient, JellyfinItem, JellyfinItems
+from tasterr.home_timings import measure_detail
 
 
 def _played(item: JellyfinItem) -> float | None:
@@ -17,12 +18,13 @@ def _played(item: JellyfinItem) -> float | None:
 
 
 async def resume_candidates(client: JellyfinClient, user_id: str) -> list[ResumeCandidate]:
-    pages = await asyncio.gather(
-        client.resume_items(user_id),
-        client.next_up(user_id),
-        client.played_items(user_id, "Episode", 0),
-        return_exceptions=True,
-    )
+    with measure_detail("continue_fetch_ms"):
+        pages = await asyncio.gather(
+            client.resume_items(user_id),
+            client.next_up(user_id),
+            client.played_items(user_id, "Episode", 0),
+            return_exceptions=True,
+        )
     resume, next_up, recent = pages
     if isinstance(resume, BaseException):
         raise resume
@@ -30,6 +32,17 @@ async def resume_candidates(client: JellyfinClient, user_id: str) -> list[Resume
         raise next_up
     if isinstance(recent, BaseException):
         raise recent
+    with measure_detail("continue_metadata_ms"):
+        return await _map_items(client, user_id, resume, next_up, recent)
+
+
+async def _map_items(
+    client: JellyfinClient,
+    user_id: str,
+    resume: JellyfinItems,
+    next_up: JellyfinItems,
+    recent: JellyfinItems,
+) -> list[ResumeCandidate]:
     activity: dict[str, float] = {}
     for item in recent.items:
         played = _played(item)
